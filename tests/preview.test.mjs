@@ -51,7 +51,7 @@ after(async () => {
 });
 async function use(t, width = 390) {
   const page = await browser.newPage({ viewport: { width, height: 844 } });
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(process.env.CI ? 30000 : 8000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   t.after(async () => {

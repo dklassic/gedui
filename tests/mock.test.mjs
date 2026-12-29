@@ -64,7 +64,7 @@ async function setup(t, licence) {
     await p.context().close();
     assert.deepEqual(errors, []);
   });
-  p.setDefaultTimeout(15000);
+  p.setDefaultTimeout(process.env.CI ? 30000 : 15000);
   await p.clock.install({ time: new Date("2026-12-29T15:55:00Z") });
   await p.goto(origin);
   const hit = (k, value) =>

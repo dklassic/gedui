@@ -53,6 +53,10 @@ test("verify fetches each digest once and seeds all IDs without replacing confli
   assert.equal(requests.mock.callCount(), 6);
   assert.equal(await readFile(path, "utf8"), payloads[0]);
   assert.equal(await readFile(join(root, ".cache/videos/136.mp4"), "utf8"), payloads[1]);
+  await verifyClips([site, "--media"], root);
+  assert.equal(requests.mock.callCount(), 8);
+  for (const [i, key] of keys.entries())
+    assert.equal(await readFile(join(root, "dist/media", key), "utf8"), payloads[i]);
   await writeFile(path, "other");
   await assert.rejects(verifyClips([site, "--seed"], root), /Conflicting cached clip/);
   assert.equal(await readFile(path, "utf8"), "other");

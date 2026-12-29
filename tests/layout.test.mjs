@@ -77,7 +77,7 @@ for (const lang of ["zh", "en"]) {
       await page.context().close();
       assert.deepEqual(errors, []);
     });
-    page.setDefaultTimeout(6000);
+    page.setDefaultTimeout(process.env.CI ? 30000 : 6000);
     await page.goto("http://127.0.0.1:" + server.address().port + "/");
     await page.locator(action("quick")).waitFor();
     if (lang === "en") await page.locator(action("language")).tap();

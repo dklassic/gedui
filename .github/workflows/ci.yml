@@ -13,8 +13,7 @@ env:
 
 jobs:
   verify:
-    # Exercise the official MP4s with WebKit's macOS media stack.
-    runs-on: macos-26-intel
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -38,10 +37,10 @@ jobs:
         id: bindings
         with:
           path: ~/.cargo/bin/wasm-bindgen
-          key: wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-${{ steps.wasm.outputs.version }}
+          key: wasm-bindgen-ubuntu24-x64-${{ steps.wasm.outputs.version }}
       - if: steps.bindings.outputs.cache-hit != 'true'
         run: cargo install --locked wasm-bindgen-cli --version "=${{ steps.wasm.outputs.version }}"
-      - run: npx playwright install --with-deps chromium webkit
+      - run: npx playwright install --with-deps chromium
       - name: Check the study app before the first release
         if: vars.GEDUI_ORIGIN == ''
         run: |
@@ -57,17 +56,40 @@ jobs:
           npm run build:cloudflare
           npm run check:deploy
       - run: npm test
-      - run: npm run test:webkit
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: vars.GEDUI_ORIGIN != '' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           name: verified-site
-          path: target/cloudflare-site/
+          path: ${{ vars.GEDUI_ORIGIN != '' && 'target/cloudflare-site/' || 'dist/' }}
           if-no-files-found: error
           retention-days: 1
 
-  deploy:
+  webkit:
+    # WebKit uses native macOS codecs to play the official MP4s.
     needs: verify
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx playwright install webkit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: verified-site
+          path: dist/
+      - name: Restore the verified MP4s beside the unchanged build
+        if: vars.GEDUI_ORIGIN != ''
+        env:
+          SITE: ${{ vars.GEDUI_ORIGIN }}
+        run: node cloudflare/verify-clips.mjs "$SITE" --media
+      - run: BROWSER=webkit node --test --test-concurrency=1 tests/*.test.mjs
+
+  deploy:
+    needs: [verify, webkit]
     if: vars.GEDUI_ORIGIN != '' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15

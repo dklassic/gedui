@@ -14,13 +14,13 @@ async function seedClip(path, data) {
 
 export async function verifyClips(args, root = ".") {
   const [origin, flag] = args;
-  if (!origin || args.length > 2 || (flag !== undefined && flag !== "--seed"))
-    throw Error("Usage: node cloudflare/verify-clips.mjs <origin> [--seed]");
+  if (!origin || args.length > 2 || ![undefined, "--seed", "--media"].includes(flag))
+    throw Error("Usage: node cloudflare/verify-clips.mjs <origin> [--seed | --media]");
   const site = new URL(origin);
   if (!["http:", "https:"].includes(site.protocol) || site.href !== site.origin + "/")
     throw Error("Provide an HTTP(S) origin without credentials, paths or query parameters");
   const files = await clipFiles(root);
-  const cache = join(root, ".cache/videos");
+  const cache = join(root, flag === "--media" ? "dist/media" : ".cache/videos");
   if (flag) await mkdir(cache, { recursive: true });
   for (const file of files) {
     const path = "/media/" + file.key;
@@ -30,7 +30,9 @@ export async function verifyClips(args, root = ".") {
       throw Error(path + " returned " + res.status + " " + type);
     const data = Buffer.from(await res.arrayBuffer());
     checkBytes(file, data);
-    if (flag) {
+    if (flag === "--media") {
+      await seedClip(join(cache, file.key), data);
+    } else if (flag === "--seed") {
       for (const id of file.ids) await seedClip(join(cache, id + ".mp4"), data);
     }
   }
