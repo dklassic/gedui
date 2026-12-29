@@ -660,7 +660,7 @@ export function createExam(ctx) {
         <section class="work stack">
           ${
             value
-              ? `<div class="row"><strong class="big">${value.points} / 100</strong> <span class="pill ${value.passed ? "" : "rust"}">${tip}</span>${r.reason === "timeout" ? pillText(t("時間到", "Time up")) : ""}</div>
+              ? `<div class="row"><strong class="big">${value.points} / 100</strong> <span class="pill ${value.passed ? "success" : "rust"}">${tip}</span>${r.reason === "timeout" ? pillText(t("時間到", "Time up")) : ""}</div>
           <p>${t(`答對 ${value.correct} 題 · 答錯 ${50 - value.correct - value.blank} 題 · 未作答 ${value.blank} 題`, `${value.correct} correct · ${50 - value.correct - value.blank} wrong · ${value.blank} blank`)}</p>`
               : `<h2>${tip}</h2><p>${t("題目媒體無法播放。保留已作答內容，不影響成績。請重新下載影片或檢查裝置後再試。", "Media could not play. Your choices are preserved without a score. Check your device and the video pack before retrying.")}</p>`
           }

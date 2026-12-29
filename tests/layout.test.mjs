@@ -13,6 +13,7 @@ const mime = {
   ".wasm": "application/wasm",
   ".json": "application/json",
   ".png": "image/png",
+  ".webp": "image/webp",
   ".jpg": "image/jpeg",
   ".svg": "image/svg+xml",
   ".webmanifest": "application/manifest+json",
@@ -83,6 +84,12 @@ for (const lang of ["zh", "en"]) {
     if (lang === "en") await page.locator(action("language")).tap();
     assert.equal((await page.locator("html").getAttribute("lang")).split("-")[0], lang);
 
+    // A new learner has nothing to review yet. Offer a route to questions.
+    await page.locator(action("last")).tap();
+    await page.locator('dialog a[href="#bank"]').waitFor();
+    assert.equal(await page.locator("#launch").count(), 0);
+    await page.locator('dialog [data-act="close"]').tap();
+
     for (const [route, control] of [
       ["", action("quick")],
       ["test", "#exam-lang"],
@@ -92,8 +99,15 @@ for (const lang of ["zh", "en"]) {
       if (route) await page.locator(`a[href="#${route}"]:visible`).first().tap();
       const target = page.locator(control);
       await target.waitFor();
+      if (route === "test") {
+        assert.equal(await page.locator("#exam-date").count(), 1);
+      }
       for (const size of [tablet, unfolded, cover]) {
         await resize(page, size);
+        for (const field of await page.locator("main select, #exam-date").all()) {
+          const id = await field.getAttribute("id");
+          assert.ok((await field.boundingBox()).height >= 44, "small touch target " + id);
+        }
         // Trial taps also check that sticky controls don't intercept the hit.
         await target.tap({ trial: true });
       }
@@ -129,7 +143,12 @@ for (const lang of ["zh", "en"]) {
       );
       assert.ok(await page.locator(action("confirm")).isEnabled());
     }
+    const background = (el) => getComputedStyle(el).backgroundColor;
+    const selected = await choice.evaluate(background);
     await page.locator(action("confirm")).tap();
+    const answer = page.locator(".choice.correct");
+    assert.notEqual(await answer.evaluate(background), selected, "ungraded selection looked correct");
+    assert.equal(await answer.locator("svg").count(), 1);
     await page.locator(action("both")).tap();
     for (const size of [cover, unfolded, tablet]) {
       await resize(page, size);

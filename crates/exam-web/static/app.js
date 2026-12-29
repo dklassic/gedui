@@ -224,15 +224,18 @@ function statusBadge() {
     "status",
     icon(offline === "ready" ? "offline" : "download") + `<span data-offline>${status()}</span>`,
     "quiet offline",
+    "",
+    `data-status="${offline}"`,
   );
 }
 function updateStatus(value) {
   offline = value;
   if ($("#exam-media")) timed.refresh();
   document.querySelectorAll("[data-offline]").forEach((el) => (el.textContent = status()));
-  document
-    .querySelectorAll(".offline .ico")
-    .forEach((el) => (el.outerHTML = icon(value === "ready" ? "offline" : "download")));
+  document.querySelectorAll(".offline").forEach((el) => {
+    el.dataset.status = value;
+    el.querySelector(".ico").outerHTML = icon(value === "ready" ? "offline" : "download");
+  });
 }
 async function install() {
   if (!("serviceWorker" in navigator)) return updateStatus("error");
@@ -294,9 +297,9 @@ function header(page) {
     )
     .join("");
   $("#footer").innerHTML =
-    link("install", icon("home") + installTitle()) +
+    link("install", icon("download") + installTitle()) +
     link("sources", icon("book") + t("題庫與來源", "Sources & edition")) +
-    link("settings", icon("settings") + t("設定與備份", "Settings & backup")) +
+    link("settings", icon("gear") + t("設定與備份", "Settings & backup")) +
     `<small>
       <span class="app-credit">${esc(document.title)} <span>${t("命名", "Named by")} ${ext("https://github.com/rschiang", "@rschiang")}</span></span>
       ${t("獨立練習工具 · 題目來源：交通部公路局", "Independent study tool · Questions from the Highway Bureau, Taiwan")}
@@ -313,32 +316,50 @@ function home() {
   const exam = state.dates[licence()];
   const soon = exam && [today(), new Date(Date.now() + 115200000).toISOString().slice(0, 10)].includes(exam);
   const filter = due ? "due" : p.left ? "remaining" : "mixed";
-  const n = has ? s.ids.length - s.index : Math.min(10, due || p.left || p.total);
-  const deckLabel = has
-    ? modeTitle(s)
-    : due
-      ? t("間隔複習", "Spaced review")
-      : p.left
-        ? t("新題優先", "New first")
-        : t("混合練習", "Mixed practice");
-  const shortcut = (symbol, label, detail) => `<span class="tool-icon">${icon(symbol)}</span>
-    <span class="tool-label">${label}<small>${detail}</small></span>${icon("next")}`;
+  const n = Math.min(10, due || p.left || p.total);
+  const deckLabel = due
+    ? t("到期複習", "Due for review")
+    : p.left
+      ? t("新題優先", "New first")
+      : t("混合練習", "Mixed practice");
+  const shortcut = (symbol, label, detail) =>
+    `<span class="tool-icon">${icon(symbol)}</span><span class="tool-label">${label}</span><small>${detail}</small>${icon("next")}`;
+  const setLabel = has
+    ? t(`第 ${s.index + 1} / ${s.ids.length} 題`, `${s.index + 1} of ${s.ids.length}`)
+    : count(n);
+  const bankProgress = t("題庫進度", "Bank progress");
+  const fraction = p.total ? (p.done * 100) / p.total : 0;
   return `<article class="home">
-    ${heading(title() + t("筆試", " practice"), statusBadge())}
-    <section class="first practice-card">
+    <section class="first practice-card ${licence()}">
       <div class="practice-copy">
-        <h2>${has ? t("繼續上次練習", "Continue practice") : due ? t("到期複習", "Due for review") : t("今日練習", "Today’s practice")}</h2>
-        <div class="daily"><span class="big">${n}</span>${t("題", n === 1 ? "question" : "questions")}<small>${deckLabel}</small></div>
+        <h1>${t(title() + "筆試", car() ? "Car practice" : "Motorcycle practice")}</h1>
+        <div class="daily">
+          ${has ? `<span>${modeTitle(s)}</span>` : due ? "" : `<span class="today">${t("今日練習", "Today’s set")}</span>`}
+          <span>${setLabel}</span>
+          ${has ? "" : `<span>${deckLabel}</span>`}
+        </div>
       </div>
-      <div class="practice-actions">${has ? link("study", t("繼續練習", "Resume") + icon("arrow"), "btn primary") : button("quick", t("開始練習", "Start practice") + icon("arrow"), "primary", filter)}
-        ${button("setup", icon("settings") + t("自訂練習", "Custom set"), "", "new_first")}</div>
+      <div class="practice-actions">
+        ${has ? link("study", t("繼續練習", "Resume") + icon("arrow"), "btn primary") : button("quick", t("開始練習", "Start practice") + icon("arrow"), "primary", filter)}
+        ${button("setup", icon("settings") + t("自訂練習", "Custom set"), "", "new_first")}
+      </div>
     </section>
     <div class="dashboard">
       <section class="panel coverage">
-        <div class="row between"><h2>${t("題庫進度", "Bank progress")}</h2><strong class="pct">${p.pct}%</strong></div>
-        <progress max="${p.total}" value="${p.done}" aria-label="${t("題庫進度", "Bank progress")}"></progress>
-        <div class="row between summary"><small>${t(`已作答 ${p.done} / ${p.total} 題，剩餘 ${p.left} 題`, `${p.done} of ${p.total} answered · ${p.left} left`)}</small>
-        ${link("bank", t("依主題讀題", "Learn by topic") + icon("next"))}</div>
+        <div class="row between">
+          <h2>${bankProgress}</h2>
+          ${p.left ? button("setup", t("刷完剩餘", "Finish the bank") + icon("arrow"), "text", "remaining") : link("review", t("查看複習重點", "Review gaps") + icon("arrow"))}
+        </div>
+        <div class="summary">
+          <strong class="pct" role="progressbar" aria-label="${bankProgress}" aria-valuenow="${p.done}" aria-valuemax="${p.total}" style="--completed: ${fraction}%">${p.done && !p.pct ? "&lt;1" : p.pct}%</strong>
+          <div>
+            <p>${t(`已作答 ${p.done} / ${p.total} 題`, `${p.done} of ${p.total} answered · ${p.left} left`)}</p>
+            <div class="breakdown-counts">
+              <small>${t(`新題 ${fresh}`, `${fresh} fresh`)}</small>
+              <small>${t(`已看解答 ${p.left - fresh}`, `${p.left - fresh} revealed`)}</small>
+            </div>
+          </div>
+        </div>
         <div class="chapters">${Object.entries(chapters())
           .map(([key, [label, ico]]) => {
             const group = progress(pool("all", key));
@@ -350,18 +371,18 @@ function home() {
             );
           })
           .join("")}</div>
-        <div class="row between lower">${p.left ? button("setup", t("刷完剩餘", "Finish the bank") + icon("arrow"), "text", "remaining") : link("review", t("查看複習重點", "Review gaps") + icon("arrow"))}
-        <small>${t(`新題 ${fresh} · 已看解答 ${p.left - fresh}`, `${fresh} fresh · ${p.left - fresh} revealed`)}</small></div>
       </section>
       <section class="panel tools">
         <h2>${t("學習捷徑", "Shortcuts")}</h2>
-        ${button("last", shortcut("flash", t("考前速讀", "Last look") + (last ? " · " + last : ""), soon ? exam + " · " + t("先複習答錯和不確定的題目。", "Review misses and guesses first.") : t("快速回顧，不影響成績", "Quick review without scoring")), "tool" + (soon ? " accent" : ""))}
-        ${link("compare", shortcut("compare", t("易混淆題", "Common mix-ups"), t("並排比較相似題目", "Compare similar questions")), "tool")}
-        ${link("review", shortcut("save", t("我的收藏與錯題", "Saves & mistakes"), t("複習收藏、錯題與不確定的答案", "Revisit bookmarks, errors and guesses")), "tool")}
-        ${link("test", shortcut("test", t("考前準備", "Exam prep"), t("計時模擬考與危險感知影片", "Timed mocks and hazard videos")), "tool")}
+        <div class="shortcuts">
+          ${button("last", shortcut("flash", t("考前速讀", "Last look") + (last ? " · " + last : ""), soon ? exam : t("快速回顧，不計分", "Unscored review")), "tool" + (soon ? " accent" : ""))}
+          ${link("compare", shortcut("compare", t("易混淆題", "Mix-ups"), t("並排比較相似題", "Compare similar questions")), "tool")}
+          ${link("review", shortcut("save", t("收藏與錯題", "Review list"), t("複習收藏、錯題與猜題", "Saves, mistakes & guesses")), "tool")}
+          ${link("test", shortcut("test", t("考前準備", "Exam prep"), t("計時模擬考與影片", "Timed exams & videos")), "tool")}
+        </div>
       </section>
     </div>
-    <div class="edition">${link("sources", icon("calendar") + t("題庫核對", "Bank checked") + " " + pack.edition.checked)}</div>
+    <div class="edition">${statusBadge()}${link("sources", icon("calendar") + t("題庫核對", "Bank checked") + " " + pack.edition.checked)}</div>
   </article>`;
 }
 function modeTitle(s) {
@@ -375,10 +396,10 @@ function modeTitle(s) {
 function tags(id) {
   const r = rec(id);
   return [
-    r.saved && pill(t("收藏", "Saved")),
+    r.saved && pill(t("收藏", "Saved"), "saved"),
     r.unsure && pill(t("不確定", "Unsure"), "amber"),
     r.last === false && pill(t("答錯", "Wrong"), "rust"),
-    r.last === true && pill(t("答對", "Correct")),
+    r.last === true && pill(t("答對", "Correct"), "success"),
     !r.answered && r.exposed && pill(t("已看解答", "Revealed"), "amber"),
   ]
     .filter(Boolean)
@@ -404,20 +425,18 @@ function listRows(ids, action = "read") {
     .join("");
 }
 function bank() {
-  return `<article class="panel">${heading(t("題庫", "Question bank"), link("compare", icon("compare") + t("易混淆題", "Common mix-ups")))}
+  return `<article class="bank">${heading(t("題庫", "Question bank"), link("compare", icon("compare") + t("易混淆題", "Common mix-ups")))}
     <div class="browse-grid">
-      <form id="filters" class="tint stack">
+      <form id="filters" class="panel stack">
         <h2>${title()}</h2>
         ${state.reading?.[licence()] ? link("read", icon("book") + t("接續閱讀", "Resume reading") + " · " + state.reading[licence()].ids[state.reading[licence()].index]) : ""}
-        <label>${t("搜尋題目", "Find questions")}
-          <span class="search">${icon("search")}<input type="search" id="query" placeholder="${t("輸入題號、標誌或關鍵字", "ID or keyword")}" maxlength="100" value="${esc(catalog.search)}"></span>
-        </label>
+        <label class="search">${icon("search")}<input type="search" id="query" aria-label="${t("搜尋題目", "Find questions")}" placeholder="${t("輸入題號、標誌或關鍵字", "ID or keyword")}" maxlength="100" value="${esc(catalog.search)}"></label>
         <label>${t("主題", "Topic")}${select("topic", topics(), catalog.topic)}</label>
         <label>${t("練習範圍", "Selection")}${select("filter", filterNames(), catalog.filter)}</label>
         <div id="filtered-action" class="stack"></div>
         ${button("reset", t("重設篩選", "Clear filters"), "text")}
       </form>
-      <section id="results"></section>
+      <section id="results" class="panel"></section>
     </div></article>`;
 }
 function filtered() {
@@ -428,6 +447,7 @@ function results() {
   const ids = filtered(),
     total = ids.length;
   const page = (catalog.page = Math.max(0, Math.min(catalog.page, Math.ceil(total / 12) - 1)));
+  $('#filters [data-act="reset"]').disabled = !catalog.search && catalog.topic === "all" && catalog.filter === "all";
   $("#filtered-action").innerHTML = button(
     "filtered",
     icon("wheel") + t("練習這些題目", "Practise this selection"),
@@ -449,6 +469,19 @@ function results() {
 function configure(filter = "new_first", topic = "all", search = "") {
   setup = { filter, topic, search };
   const last = filter === "last";
+  const previous = state.lastLook[licence()];
+  const resume = previous && !previous.finished;
+  if (last && !pool("last_all").length) {
+    return dialog(
+      t("考前速讀", "Last look"),
+      `<div class="stack">
+        <p>${t("收藏、答錯或標記不確定的題目會出現在這裡。", "Saved, missed and unsure questions will appear here.")}</p>
+        ${resume ? link("last-look", t("接續上次速讀", "Continue last look"), "btn primary") : ""}
+        ${link("bank", icon("book") + t("瀏覽題庫", "Browse questions"), "btn")}
+        ${link("compare", icon("compare") + t("易混淆題", "Common mix-ups"), "btn")}
+      </div>`,
+    );
+  }
   const range = last
     ? {
         last: t("答錯、不確定與收藏", "Wrong, unsure & saved"),
@@ -473,7 +506,7 @@ function configure(filter = "new_first", topic = "all", search = "") {
     ${
       last
         ? `<p>${t("快速回顧，不更改成績和下次複習日。", "Quick recall keeps your scores and review dates intact.")}</p>
-    ${state.lastLook[licence()] && !state.lastLook[licence()].finished ? link("last-look", t("接續上次速讀", "Continue last look"), "btn") : ""}`
+    ${resume ? link("last-look", t("接續上次速讀", "Continue last look"), "btn") : ""}`
         : `<label>${t("主題", "Topic")}${select("setup-topic", topics(), topic)}</label>`
     }
     ${search ? `<p>${t("搜尋", "Search")} · ${esc(search)}</p>` : ""}
@@ -831,7 +864,7 @@ function study() {
       <section class="work">
         <div class="row between"><strong>${s.index + 1} / ${s.ids.length}</strong><small>${chapters()[q.section][0]} · ${id}</small></div>
         <progress value="${s.index + 1}" max="${s.ids.length}" aria-label="${t("練習進度", "Set progress")}"></progress>
-        ${last ? `<div>${(s.reasons[id] || []).map((k) => pill(filterNames()[k])).join(" ")}</div>` : ""}
+        ${last ? `<div>${(s.reasons[id] || []).map((k) => pill(filterNames()[k], { saved: "saved", wrong: "rust", unsure: "amber" }[k])).join(" ")}</div>` : ""}
         <div class="study-question">${illustration(q, lang)}
         <div class="study-text"><h2 class="prompt" lang="${lang}">${esc(q[lang].q)}</h2>
         ${!s.open && explanationFor(q)?.warning ? `<small class="source-notice">${t("題庫原文有疑義或適用條件，作答後請看題庫提醒。", "The source needs clarification. Check the note after answering.")}</small>` : ""}
@@ -871,36 +904,21 @@ function study() {
             : ""
         }
       </section>
-      <aside class="tint stack" id="feedback">
-        ${
-          s.open
-            ? `<div role="status"><h2 class="${grade && s.selected !== q.key ? "error" : ""}">${grade && !flagged ? (s.selected === q.key ? t("答對了", "Correct") : t("答錯了", "Incorrect")) : label}</h2>
+      ${s.open ? `<aside class="tint stack" id="feedback">
+          <div role="status"><h2 class="${flagged ? "caution" : grade && s.selected !== q.key ? "error" : ""}">${grade && !flagged ? (s.selected === q.key ? t("答對了", "Correct") : t("答錯了", "Incorrect")) : label}</h2>
           <p><strong>${grade && !flagged ? label + " · " : ""}${q.key}</strong>　${flagged ? t("請參閱下方題庫提醒", "See the source note below") : esc(q[lang].choices[q.key - 1])}</p>
           ${s.unsure ? `<p>${t("已加入不確定清單", "Marked unsure")}</p>` : ""}</div>
-          ${rationale(q, lang, s.selected, { both: s.both }) || (pair ? comparison(pair) : "")}
-          ${button("both", icon("compare") + t("中英對照", "Compare languages"), "toggle", "", `aria-pressed="${!!s.both}"`)}
-          ${button("note", t("私人筆記", "Private note"), "", id)}
+          <div class="study-tools">
+            ${button("both", icon("compare") + t("中英對照", "Compare languages"), "toggle", "", `aria-pressed="${!!s.both}"`)}
+            ${button("note", icon("note") + t("私人筆記", "Private note"), "", id)}
+          </div>
           ${r.note ? `<p class="note">${esc(r.note)}</p>` : ""}
+          ${rationale(q, lang, s.selected, { both: s.both }) || (pair ? comparison(pair) : "")}
           ${related(q, lang, pair)}
           <details><summary>${t("官方原文與勘誤", "Official wording & corrections")}</summary>
           <p>${source(q, "zh")}</p><p>${source(q, "en")}</p>
-          ${reportButton(q, lang)}</details>`
-            : `<h2>${t("本組進度", "This set")}</h2><p>${
-                grade
-                  ? t(
-                      "選擇答案後再確認。猜對也可以標記不確定，留待複習。",
-                      "Check your choice when ready. Mark guesses as unsure to review them later.",
-                    )
-                  : last
-                    ? t(
-                        "翻開解答不會改變成績或複習日。",
-                        "These cards preserve your scores and review dates.",
-                      )
-                    : t("先想想答案，再翻開確認。", "Recall an answer before revealing the key.")
-              }</p>
-          <p>${t("已完成", "Completed")} · ${s.index} / ${s.ids.length}</p>`
-        }
-      </aside>
+          ${reportButton(q, lang)}</details>
+        </aside>` : ""}
     </div></article>`;
 }
 function receipt(s) {
@@ -926,23 +944,33 @@ function resultList(s) {
         stale = items[id]?.rev !== s.revs[i];
       return `<div class="result">${stale ? esc(id) : button("single", id, "text", id)}
       ${stale ? pill(t("舊版", "Older edition")) : ""}
-      ${c ? pill(`${c.choice} → ${c.key}`, c.correct ? "" : "rust") : ""} ${stale ? "" : tags(id)}</div>`;
+      ${c ? pill(`${c.choice} → ${c.key}`, c.correct ? "success" : "rust") : ""} ${stale ? "" : tags(id)}</div>`;
     })
     .join("");
 }
 function review() {
   const p = progress(pool());
-  return `<article class="panel">${heading(t("複習", "Review"), title())}
-    <div class="split"><section class="tint stack">
+  const symbols = {
+    due: "calendar",
+    wrong: "miss",
+    unsure: "unsure",
+    saved: "save",
+    revealed: "eye",
+    missed: "review",
+  };
+  const last = pool("last").length;
+  const active = session() && !session().finished;
+  return `<article class="review">${heading(t("複習", "Review"), title())}
+    <div class="split"><section class="panel stack">
       <h2>${t("複習清單", "Your review list")}</h2>
-      ${button("last", icon("flash") + t("考前速讀", "Last look") + " · " + pool("last").length, "primary")}
-      <p>${t("合併答錯、不確定與收藏，重複的題目只看一次。", "Revisit misses, unsure answers and saves in one list, without repeats.")}</p>
-      <div>${["due", "wrong", "unsure", "saved", "revealed", "missed"]
+      ${button("last", icon("flash") + t("考前速讀", "Last look") + " · " + last, last ? "primary" : "")}
+      <small>${t("合併答錯、不確定與收藏，不重複出題。", "Misses, guesses and saves, without repeats.")}</small>
+      <div>${Object.keys(symbols)
         .map((k) => {
           const n = pool(k).length;
           return button(
             "review-group",
-            `<span>${filterNames()[k]}</span><b>${n}</b>${icon("next")}`,
+            `${icon(symbols[k])}<span>${filterNames()[k]}</span><b>${n}</b>${icon("next")}`,
             "chapter",
             k,
             n ? "" : "disabled",
@@ -950,11 +978,12 @@ function review() {
         })
         .join("")}</div>
       ${link("compare", icon("compare") + t("易混淆題", "Common mix-ups"))}
-    </section><section class="stack">
+    </section><section class="panel stack">
       <h2>${t("首次獨立作答", "First unaided answers")}</h2>
-      <div class="big">${p.first ? Math.floor((100 * p.right) / p.first) + "%" : "—"}</div>
-      <small>${t(`答對 ${p.right} / ${p.first} · 先看解答 ${p.assisted} 題`, `${p.right} of ${p.first} correct · ${p.assisted} assisted`)}</small>
-      <p>${t("題庫進度只表示作答範圍，不代表考試通過率。", "Coverage measures questions answered. It cannot predict a pass.")}</p>
+      <div class="attempts">
+        <strong class="big">${p.first ? Math.floor((100 * p.right) / p.first) + "%" : "—"}</strong>
+        <span>${t(`答對 ${p.right} / ${p.first} · 先看解答 ${p.assisted} 題`, `${p.right} of ${p.first} correct · ${p.assisted} assisted`)}</span>
+      </div>
       <h2>${t("最近練習", "Recent sets")}</h2>
       ${
         state.history
@@ -963,9 +992,9 @@ function review() {
             (h) =>
               `<details><summary>${fmtDate(h.at)} · ${modeTitle(h)} · ${count(h.ids.length)}</summary>${resultList(h)}</details>`,
           )
-          .join("") || t("還沒有完成的練習。", "No completed sets yet.")
+          .join("") || `<small>${t("還沒有完成的練習。", "No completed sets yet.")}</small>`
       }
-      ${session() && !session().finished ? link("study", t("繼續練習", "Resume set"), "btn") : ""}
+      ${active ? link("study", t("繼續練習", "Resume set") + icon("arrow"), "btn") : !p.done ? button("quick", t("開始練習", "Start practice") + icon("arrow"), "primary", "remaining") : ""}
     </section></div></article>`;
 }
 function compare() {
@@ -1003,19 +1032,17 @@ function openPair(details) {
 
 function mock() {
   const clips = videos.filter((v) => v.licence === licence());
-  return `<article class="panel">${heading(t("模擬考", "Mock exam"), title())}
-    <div class="split">${timed.setup()}<section class="stack">
+  return `<article class="mock">${heading(t("模擬考", "Mock exam"), title())}
+    <div class="split">${timed.setup()}<section class="panel stack exam-links">
       <h2>${t("熟悉操作", "Try the controls")}</h2>
-      <p>${t("三題練習，不計分。可跳題、標記、修改答案及交卷。", "Practise skipping, flagging, revising and submitting three unscored questions.")}</p>
-      ${button("demo", icon("test") + t("試用三題", "Start walkthrough"))}
-      ${link("clips", icon("book") + t(`公路局影片題索引（${clips.length} 題）`, `Official video index (${clips.length})`))}
+      ${button("demo", icon("test") + t("試用三題 · 不計分", "Try 3 unscored questions"), "btn")}
+      ${link("clips", icon("play") + t(`公路局影片題索引（${clips.length} 題）`, `Official video index (${clips.length})`), "btn")}
       <h2>${t("官方服務", "Government services")}</h2>
       <small>${t("需連線 · 連結核對", "Online · Checked")} ${pack.edition.checked}</small>
       ${ext("https://www.mvdis.gov.tw/m3-simulator-drv/", t("筆試線上模擬考", "Official exam simulator"))}
       ${car() ? "" : ext("https://hpt.thb.gov.tw/", t("機車危險感知教育平台", "Motorcycle hazard education"))}
       ${ext("https://www.mvdis.gov.tw/m3-emv-trn/exm/locations", t("考照預約報名", "Book a test"))}
-      <p>${t("在這裡練習不會完成政府的教育或預約程序。", "Local practice cannot complete official education or registration.")}</p>
-      <label>${t("預計考試日（可留白）", "Exam date (optional)")}<input id="exam-date" type="date" value="${esc(state.dates[licence()])}"></label>
+      <small>${t("在這裡練習不會完成政府的教育或預約程序。", "Local practice cannot complete official education or registration.")}</small>
     </section></div>${timed.history()}</article>`;
 }
 function clips() {
@@ -1143,7 +1170,7 @@ function settings() {
     <label>${t("預設題目語言", "Default question language")}${select("questionLang", { auto: t("跟隨介面", "Use interface language"), zh: "繁體中文", en: "English" }, state.question)}</label>
     <label>${t("顯示模式", "Appearance")}${select("theme", { auto: t("跟隨系統", "System"), light: t("淺色", "Light"), dark: t("深色", "Dark") }, state.theme)}</label>
     <label class="inline"><input type="checkbox" id="tips" ${state.tips ? "checked" : ""}>${t("顯示記憶提示", "Show memory aids")}</label>
-    ${link("install", icon("home") + installTitle() + icon("next"), "btn")}
+    ${link("install", icon("download") + installTitle() + icon("next"), "btn")}
     ${button("archive", t("封存此駕照並切換", "Archive this licence and switch"))}
     </section>
     <section class="stack"><h2>${t("本機進度", "Local progress")}</h2>
@@ -1434,6 +1461,9 @@ ZH p. ${q.zh.page} · EN p. ${q.en.page}${esc(version)}</textarea>${source(q, la
   }
   persist();
   render();
+  if (action === "unsure" || action === "both") {
+    document.querySelector(`[data-act="${action}"]`)?.focus();
+  }
   if (["confirm", "reveal"].includes(action)) {
     const feedback = $("#feedback");
     feedback.setAttribute("tabindex", "-1");
