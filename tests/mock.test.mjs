@@ -620,6 +620,8 @@ mock("corrected English turns keep their original key and never reveal the note 
   await start();
   await p.dispatchEvent("#hazard", "error");
   await p.getByText("Interrupted · Unscored").waitFor();
+  // Let WebKit finish reading the first cached clip before switching questions and reloading.
+  await p.locator("#receipt-clip video").waitFor({ state: "attached" });
   await hit("exam-detail", pos);
   assert.equal(await p.locator(".rationale").count(), 0);
   assert.ok((await p.locator(".source-warning").innerText()).includes(row.warning.en));
