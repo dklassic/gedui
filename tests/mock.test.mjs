@@ -84,8 +84,14 @@ async function setup(t, licence) {
     await hit("language");
   }
   await go("test");
+  const waitForMedia = async (selector, timeout) => {
+    await p.waitForSelector(selector + ", #exam-media .error", { timeout });
+    const problem = p.locator("#exam-media .error");
+    if (await problem.isVisible()) assert.fail("Exam preparation failed: " + (await problem.innerText()));
+    await p.waitForSelector(selector);
+  };
   await hit("exam-download");
-  await p.waitForSelector("[data-act=exam-start]:enabled", { timeout: 120000 });
+  await waitForMedia("[data-act=exam-start]:enabled", 120000);
   disconnected = true;
   if (process.env.BROWSER !== "webkit") await p.context().setOffline(true);
   await p.reload();
@@ -93,10 +99,7 @@ async function setup(t, licence) {
   const start = async () => {
     await hit("exam-start");
     // Let the 15-second decode probe report its own error before Playwright times out.
-    await p.waitForSelector("#hazard, #exam-media .error", { timeout: 30000 });
-    const problem = p.locator("#exam-media .error");
-    if (await problem.isVisible()) assert.fail("Exam could not start: " + (await problem.innerText()));
-    await p.waitForSelector("#hazard");
+    await waitForMedia("#hazard", 30000);
   };
   const stored = () =>
     p.evaluate(
