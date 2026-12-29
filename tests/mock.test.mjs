@@ -92,6 +92,10 @@ async function setup(t, licence) {
   await p.waitForSelector("[data-act=exam-start]:enabled");
   const start = async () => {
     await hit("exam-start");
+    // Let the 15-second decode probe report its own error before Playwright times out.
+    await p.waitForSelector("#hazard, #exam-media .error", { timeout: 30000 });
+    const problem = p.locator("#exam-media .error");
+    if (await problem.isVisible()) assert.fail("Exam could not start: " + (await problem.innerText()));
     await p.waitForSelector("#hazard");
   };
   const stored = () =>

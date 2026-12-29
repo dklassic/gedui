@@ -13,7 +13,8 @@ env:
 
 jobs:
   verify:
-    runs-on: ubuntu-24.04
+    # Exercise the official MP4s with WebKit's macOS media stack.
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -37,7 +38,7 @@ jobs:
         id: bindings
         with:
           path: ~/.cargo/bin/wasm-bindgen
-          key: wasm-bindgen-ubuntu24-x64-${{ steps.wasm.outputs.version }}
+          key: wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-${{ steps.wasm.outputs.version }}
       - if: steps.bindings.outputs.cache-hit != 'true'
         run: cargo install --locked wasm-bindgen-cli --version "=${{ steps.wasm.outputs.version }}"
       - run: npx playwright install --with-deps chromium webkit

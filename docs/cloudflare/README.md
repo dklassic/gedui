@@ -52,7 +52,7 @@ The [workflow](../../.github/workflows/ci.yml) already runs for pull requests, p
 2. Under [Actions variables](https://github.com/dklassic/gedui/settings/variables/actions), add **repository variable** `GEDUI_ORIGIN` with the HTTPS origin reported by the first deployment. Enter just the URL, without the variable name, a path or a trailing slash.
 3. Open [Verify and deploy GEDUI](https://github.com/dklassic/gedui/actions/workflows/ci.yml), choose **Run workflow** on `main`, and check both jobs. Leave Cloudflare’s separate Git integration disconnected to avoid duplicate releases.
 
-For a configured site, CI downloads each distinct video from the Worker, checks hashes and sizes, restores all 136 cache entries and requires both complete packs. It tests the app and passes a video-free static artifact to the production job. Only a verified current `main` commit can deploy. The job checks the live bytes after publishing. Credentials are scoped to the deployment step. Pull requests have no deploy step.
+For a configured site, CI downloads each distinct video from the Worker, checks hashes and sizes, restores all 136 cache entries and requires both complete packs. Verification runs on macOS so [WebKit tests use the platform's media codecs](https://playwright.dev/docs/browsers#webkit) for the official MP4s. The production job on Ubuntu receives the verified static files without the videos. Only a verified current `main` commit can deploy. The job checks the live bytes after publishing. Credentials are scoped to the deployment step. Pull requests have no deploy step.
 
 ## Local rehearsal
 
