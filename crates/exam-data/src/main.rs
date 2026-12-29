@@ -49,8 +49,7 @@ struct Explanation {
     related: Vec<String>,
 }
 
-// Technical and scenario explanations can point directly at the question's
-// language-specific source page instead of claiming a statutory basis.
+// With no applicable article, show the original question alongside guidance.
 #[derive(Deserialize, Serialize)]
 #[serde(untagged)]
 enum Reference {
@@ -134,6 +133,59 @@ fn valid_rule_url(url: &str) -> bool {
             .all(|n| !n.is_empty() && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+// Outside Taiwan government sites, approve only the exact hosts of reviewed sources.
+const GUIDANCE_HOSTS: &[&str] = &[
+    "assets.denso-am.eu",
+    "cdn.powersports.honda.com",
+    "cpr.heart.org",
+    "drive.govt.nz",
+    "highways.dot.gov",
+    "manuals.toro.com",
+    "medlineplus.gov",
+    "middle-east.michelin.com",
+    "mylicence.sa.gov.au",
+    "openstax.org",
+    "ownersmanual.hyundai.com",
+    "szjj.sz.gov.cn",
+    "tedb.ornl.gov",
+    "tires.bridgestone.com",
+    "ts.cpu.edu.tw",
+    "tw.sym-global.com",
+    "www.adac.de",
+    "www.bremboparts.com",
+    "www.bridgestone.com",
+    "www.bridgestone.com.tw",
+    "www.briggsandstratton.com",
+    "www.continental-tires.com",
+    "www.dmv.ca.gov",
+    "www.energy.gov",
+    "www.epa.gov",
+    "www.epa.nsw.gov.au",
+    "www.fhwa.dot.gov",
+    "www.fordservicecontent.com",
+    "www.gov.uk",
+    "www.govinfo.gov",
+    "www.hella.com",
+    "www.mahle-aftermarket.com",
+    "www.mann-filter.com",
+    "www.mazdausa.com",
+    "www.monroe.com",
+    "www.ms-motorservice.com",
+    "www.mvacf.org.tw",
+    "www.nhtsa.gov",
+    "www.nissanusa.com",
+    "www.oregon.gov",
+    "www.redcross.org",
+    "www.sci.brooklyn.cuny.edu",
+    "www.theaa.com",
+    "www.trojanbattery.com",
+    "www.txdot.gov",
+    "www.usfa.fema.gov",
+    "www.ux1.eiu.edu",
+    "www.weather.gov",
+    "www.yamaha-motor.com.tw",
+];
+
 fn valid_guidance_url(url: &str) -> bool {
     let Some((host, path)) = url.strip_prefix("https://").and_then(|s| s.split_once('/')) else {
         return false;
@@ -143,16 +195,7 @@ fn valid_guidance_url(url: &str) -> bool {
         && host
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
-        && (host.ends_with(".gov.tw")
-            || matches!(
-                host,
-                "www.redcross.org"
-                    | "cpr.heart.org"
-                    | "www.usfa.fema.gov"
-                    | "www.nhtsa.gov"
-                    | "www.mvacf.org.tw"
-                    | "ownersmanual.hyundai.com"
-            ))
+        && (host.ends_with(".gov.tw") || GUIDANCE_HOSTS.contains(&host))
 }
 
 impl Explanation {
@@ -186,6 +229,8 @@ impl Explanation {
             {
                 return Err("expected bilingual guidance with a trusted HTTPS source");
             }
+        } else if matches!(self.rule, Reference::Source(_)) {
+            return Err("an official question also needs supporting guidance");
         }
         if let Some(text) = &self.corrected_english {
             if self.warning.is_none()
@@ -490,9 +535,13 @@ mod tests {
         row["guidance"]["zh"] = json!(" ");
         assert!(!valid(&row));
         assert!(valid_guidance_url("https://www.motc.gov.tw/path?a=1"));
+        assert!(valid_guidance_url(
+            "https://www.mazdausa.com/manual.pdf#page=243"
+        ));
         for url in [
             "http://www.motc.gov.tw/page",
             "https://www.redcross.org.example.org/page",
+            "https://other.mazdausa.com/guide",
             "https://www.motc.gov.tw@other.org/page",
             "https://www.motc.gov.tw/",
         ] {
@@ -511,6 +560,9 @@ mod tests {
                 BTreeMap::from([("S0055".into(), row.clone())]),
             )
         };
+        assert!(package(&row).is_err());
+        row["guidance"] =
+            json!({"en":"Rider safety", "zh":"騎乘安全", "url":"https://www.thb.gov.tw/safety"});
         assert_eq!(json!(package(&row).unwrap()["S0055"]), row);
         row["correctedEnglish"] = json!({"q":"New translation", "choices":["One","Two","Three"]});
         assert!(package(&row).is_ok());

@@ -659,10 +659,18 @@ test("the packaged explanations match the reviewed study revisions and both sets
   assert.deepEqual(bank.explanations, content);
   assert.deepEqual(Object.keys(content).sort(), bank.questions.map((q) => q.id).sort());
   assert.equal(Object.keys(content).length, 1964);
+  const questionFiles = new Set(Object.values(bank.sources).flat().map((source) => source.url));
   for (const [id, row] of Object.entries(content)) {
     const q = bank.questions.find((q) => q.id === id);
     assert.equal(row.rev, q.rev);
     assert.equal(row.key, q.key);
+    if (row.rule === "officialQuestion") {
+      assert.ok(row.guidance?.en.trim() && row.guidance?.zh.trim(), id);
+      const guide = new URL(row.guidance.url);
+      assert.equal(guide.protocol, "https:", id);
+      guide.hash = "";
+      assert.ok(!questionFiles.has(guide.href), id);
+    }
     for (const lang of ["zh", "en"]) {
       assert.ok(row[lang].why.trim() && row[lang].tip.trim(), id);
       assert.deepEqual(Object.keys(row[lang].mistakes), [1, 2, 3].filter((n) => n !== q.key).map(String));
@@ -851,3 +859,74 @@ test("a corrected English choice is visible before grading, with a page referenc
   assert.equal(await card.locator('a[href*="freeway.gov.tw"]').getAttribute("href"), bank.explanations.S0040.guidance.url);
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
+
+// Optional exhaustive pass for bank updates. A full mobile walkthrough takes
+// longer than the sample cases above, especially on WebKit.
+if (process.env.FULL_EXPLANATION_AUDIT === "1") {
+  test("all bilingual explanations render offline at phone width", async (t) => {
+    const { page, hit, go } = await use(t, 320);
+    await goOffline(t, page);
+    await page.reload();
+    await page.waitForSelector(".home");
+    for (const licence of ["car", "moto"]) {
+      if (licence === "moto") {
+        await hit("licence");
+        await hit("switch", "moto");
+        await hit("language");
+      }
+      await go("bank");
+      await page.selectOption("#filter", "explained");
+      await hit("read");
+      await page.waitForSelector("[data-act=reveal]");
+      const expected = bank.questions
+        .filter((q) => q.id.startsWith("C") === (licence === "car"))
+        .map((q) => q.id);
+      assert.ok(expected.length > 0);
+      const seen = await page.evaluate(async (total) => {
+        const { questions, explanations } = await (await fetch("./data/bank.json")).json();
+        const byId = new Map(questions.map((q) => [q.id, q]));
+        const find = (selector) => document.querySelector(selector);
+        const click = (act) => find('[data-act="' + act + '"]').click();
+        const ids = [];
+        for (let n = 0; n < total; n++) {
+          if (find(".rationale, .source-warning")) throw Error("Premature reveal at item " + (n + 1));
+          click("reveal");
+          click("both");
+          const panel = find(".rationale");
+          const id = panel.dataset.id;
+          const row = explanations[id];
+          const question = byId.get(id);
+          ids.push(id);
+          for (const lang of ["zh", "en"]) {
+            const reason = panel.querySelector('.reason[lang="' + lang + '"]');
+            reason.querySelector("details").open = true;
+            const { why, tip, mistakes } = row[lang];
+            for (const text of [why, tip, ...Object.values(mistakes), row.warning?.[lang]]) {
+              if (text && !reason.textContent.includes(text)) throw Error(id + " missing " + text);
+            }
+            const shown = (lang === "en" && row.correctedEnglish) || question[lang];
+            if (!find(".study-text").textContent.includes(shown.q)) throw Error(id + " prompt " + lang);
+            const options = document.querySelectorAll(".options .choice");
+            for (const [index, choice] of shown.choices.entries()) {
+              if (!options[index].textContent.includes(choice)) throw Error(id + " " + lang + " choice " + (index + 1));
+            }
+          }
+          if (find(".options .choice.correct b").textContent !== String(question.key)) throw Error(id + " key");
+          const links = [...panel.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+          for (const url of [row.rule.url, row.guidance?.url]) {
+            if (url && !links.includes(url)) throw Error(id + " missing " + url);
+          }
+          if (row.rule === "officialQuestion" && !links.some((url) => url.includes("#page=")))
+            throw Error(id + " missing source page");
+          if (document.documentElement.scrollWidth > innerWidth) throw Error(id + " horizontal overflow");
+          if (n + 1 < total) click("next");
+          // Let the browser commit queued progress writes between batches.
+          if ((n + 1) % 25 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        return ids;
+      }, expected.length);
+      assert.deepEqual(seen.sort(), expected.sort());
+      await go("bank");
+    }
+  });
+}

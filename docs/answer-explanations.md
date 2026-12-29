@@ -20,14 +20,15 @@ The 1,949 new items extend the original 15 examples to the full study bank. The 
 
 | Bank | Questions | Source notes | English corrections |
 | --- | ---: | ---: | ---: |
-| Car | 1,062 | 41 | 10 |
-| Motorcycle | 783 | 49 | 18 |
-| Motorcycle scenarios | 119 | 4 | 3 |
-| **Total** | **1,964** | **94** | **31** |
+| Car | 1,062 | 46 | 10 |
+| Motorcycle | 783 | 54 | 19 |
+| Motorcycle scenarios | 119 | 5 | 4 |
+| **Total** | **1,964** | **105** | **33** |
 
 - Reproduced the three imports from the pinned Highway Bureau source files. Checked that all 1,964 explanation IDs, learning revisions and keys match the accepted edition. There are 3,928 explanations and 7,856 individual comments on the other choices across the two languages. Reviewed illustrations and compared both language versions, including negative questions that ask which action is wrong.
-- Checked the legal references against Taiwan’s Ministry of Justice texts. The 1,578 article-linked questions cite 304 distinct articles. The other 386 link to the matching official question page, including technical, first-aid and situational questions. Of the whole bank, 123 also link to supporting guidance. For 299 questions the official question page is the sole linked reference. It confirms the published wording and key, and does not independently establish every factual claim.
-- Compared disputed cases with supporting material. The 31 English corrections apply only to a matching revision and key. They appear in search, practice and new mock papers. The other 63 notes qualify the wording or answer without replacing the English text. The original 15 examples and all official scoring keys are unchanged.
+- Checked the legal references against Taiwan’s Ministry of Justice texts. The 1,578 article-linked questions cite 304 distinct articles. The other 386 link to the original question and separate supporting guidance. Across both groups, 422 questions include guidance.
+- The [evidence review for the remaining 299 questions](additional-sources.md) records each source, the official choice and what the evidence supports. It includes 155 car questions, 127 motorcycle questions and 17 scenarios. The review led to 64 revisions to bilingual explanations or tips, 11 new source notes and two corrected English choices. These counts overlap. Some exam answers assume a particular vehicle, procedure or set of conditions.
+- The 33 English corrections apply only to a matching revision and key. They appear in search, practice and new mock papers. The other 72 notes qualify the wording or answer without replacing the English text. All official scoring keys are unchanged.
 - Exercised all items offline at 320 pixels in Chromium and WebKit. The checks covered both languages, all choices, answer positions, explanations, memory aids, warnings, reference targets and horizontal overflow. These tests verify what the app displays. The review of meaning and applicability was AI-assisted and can still miss errors.
 - Related topics combine selected pairs with matches based on terminology, licence and shared rules. The app also offers similar wording from the bank. A suggested question can use a different answer position or have a different exception.
 
@@ -94,9 +95,16 @@ These two examples informed the pilot. The [packaged text](../data/explanations.
 
 ## Maintaining the explanations
 
-Before the pilot, six comparisons supplied one shared note per pair, covering 12 of 1,964 study items. The first 15 explanations covered those pairs and three railway questions. The current study bank extends per-choice reasoning to the whole study bank and retains the side-by-side comparisons.
+The first 15 explanations covered six comparison pairs and three railway questions. All study questions now have per-choice reasoning, and the six side-by-side comparisons remain available.
 
 1. Inspect the original choices, key, illustration and both languages. Check the applicable clause and any exceptions. Have a second reviewer check the reasoning and translations, recording the actual review method. Revisit citations when regulations change, even if the question remains unchanged.
-2. Edit [data/explanations.json](../data/explanations.json) by full question ID. Copy the exact learning revision and key from the built bank only after checking the item. Supply the authoring method, reviewer, check date, version, a bilingual rule reference or `officialQuestion`, and related IDs. Each language needs a reason for the correct answer and a reason keyed by each incorrect choice number. Include a memory aid in both languages. Add a bilingual `warning` for a conflict and `guidance` for supplemental evidence. A `correctedEnglish` entry requires the warning, the full prompt and all three choices in their original order. Increment the explanation version for editorial changes.
+2. Edit [data/explanations.json](../data/explanations.json) by full question ID. Copy the exact learning revision and key from the built bank only after checking the item. Supply the authoring method, reviewer, check date, version, a bilingual rule reference or `officialQuestion`, and related IDs. Every `officialQuestion` needs a separate `guidance` source with a trusted HTTPS URL and both labels. Article references may also include guidance. Each language needs a reason for the correct answer and a reason keyed by each incorrect choice number. Include a memory aid in both languages. Add a bilingual `warning` for a conflict. A `correctedEnglish` entry requires the warning, the full prompt and all three choices in their original order. Increment the explanation version for editorial changes.
 3. Run `npm run verify:cloudflare` with the video pack available for the timed mock tests and deployment dry run. The [packager](../crates/exam-data/src/main.rs) checks the content and excludes stale or removed items and links. Explanations are stored separately from the official records within the offline bank. Editing a reason preserves learner progress. A future video extension must also match the clip digest.
 4. For learner trials, ask learners to explain the cue and try a related question with a different answer position the next day. Record how often learners can apply the rule. Learner trials are still pending.
+
+To repeat the full offline walkthrough after building, run the optional [bank audit](../tests/preview.test.mjs) in both browser engines.
+
+```sh
+FULL_EXPLANATION_AUDIT=1 node --test --test-name-pattern 'all bilingual explanations render' tests/preview.test.mjs
+FULL_EXPLANATION_AUDIT=1 BROWSER=webkit node --test --test-name-pattern 'all bilingual explanations render' tests/preview.test.mjs
+```

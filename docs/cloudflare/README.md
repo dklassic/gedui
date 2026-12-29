@@ -6,7 +6,7 @@ Workers Static Assets serves the Rust/Wasm app, question banks, illustrations an
 
 | Component | Deployment |
 | --- | --- |
-| Website | `target/cloudflare-site/`, about 17.6 MiB, built from the same version as the tested `dist/` |
+| Website | `target/cloudflare-site/`, about 17.7 MiB, built from the same version as the tested `dist/` |
 | Videos | 119 distinct MP4s, 590.1 MiB, covering 136 video IDs. Each object key is the SHA-256 digest followed by `.mp4`. |
 | Storage | Progress, notes, exams and downloaded clips stay on each device. Each origin has separate storage. Export progress before moving sites. |
 
