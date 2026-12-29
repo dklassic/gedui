@@ -1,0 +1,29 @@
+{
+  "name": "taiwan-driver-license-test",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "bash scripts/build-web.sh",
+    "icons": "node scripts/render-icons.mjs",
+    "videos": "node scripts/import/videos.mjs --fetch",
+    "build:full": "npm run videos && bash scripts/build-web.sh --require-media",
+    "build:cloudflare": "bash scripts/build-web.sh --cloudflare",
+    "dev:cloudflare": "wrangler dev --local --ip 127.0.0.1 --port 8787",
+    "r2:create": "wrangler r2 bucket create gedui-clips --location apac --no-update-config",
+    "r2:local": "node cloudflare/upload-clips.mjs --local",
+    "r2:upload": "node cloudflare/upload-clips.mjs --remote",
+    "r2:verify": "node cloudflare/verify-clips.mjs",
+    "check:deploy": "wrangler deploy --dry-run",
+    "test:cloudflare": "node --test cloudflare/*.test.mjs",
+    "verify:cloudflare": "npm run build:cloudflare && npm run check:deploy && npm test && npm run test:webkit && npm run test:cloudflare",
+    "deploy": "node cloudflare/deploy.mjs",
+    "deploy:first": "npm run verify:cloudflare && npm run r2:upload && npm run deploy -- --verify-clips",
+    "test:webkit": "BROWSER=webkit node --test tests/*.test.mjs",
+    "preview": "python3 -m http.server --bind 127.0.0.1 --directory dist 4173",
+    "test": "cargo test --locked && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0",
+    "wrangler": "4.170.0"
+  }
+}

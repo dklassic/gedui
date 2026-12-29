@@ -1,0 +1,140 @@
+[
+  {
+    "id": "C0017",
+    "reason": "Option 2 uses 12 years in Chinese and 5 years in English.",
+    "zh_page": 2,
+    "en_page": 2
+  },
+  {
+    "id": "C0087",
+    "reason": "Chinese includes age six in the prompt. English says under six.",
+    "zh_page": 7,
+    "en_page": 7
+  },
+  {
+    "id": "C0088",
+    "reason": "The Chinese prompt includes the selected age. English says under.",
+    "zh_page": 7,
+    "en_page": 8
+  },
+  {
+    "id": "C0136",
+    "reason": "The two illustrations use different bicycle signs.",
+    "zh_page": 11,
+    "en_page": 12
+  },
+  {
+    "id": "C0148",
+    "reason": "Option 1 includes 15 km/h in Chinese. English says below 15 km/h.",
+    "zh_page": 12,
+    "en_page": 14
+  },
+  {
+    "id": "C0163",
+    "reason": "Exact bilingual repeat of C0143.",
+    "zh_page": 13,
+    "en_page": 15
+  },
+  {
+    "id": "C0178",
+    "reason": "Option 2 includes ten years in Chinese. English says over ten years.",
+    "zh_page": 14,
+    "en_page": 16
+  },
+  {
+    "id": "C0190",
+    "reason": "The English prompt additionally covers Article 33 control regulations.",
+    "zh_page": 15,
+    "en_page": 17
+  },
+  {
+    "id": "C0284",
+    "reason": "Chinese includes half a turn. English says more than half a turn.",
+    "zh_page": 22,
+    "en_page": 25
+  },
+  {
+    "id": "C0325",
+    "reason": "Chinese includes one month. English says more than one month.",
+    "zh_page": 25,
+    "en_page": 28
+  },
+  {
+    "id": "C0355",
+    "reason": "The ten-year inspection threshold is inclusive only in Chinese.",
+    "zh_page": 26,
+    "en_page": 30
+  },
+  {
+    "id": "C0378",
+    "reason": "Chinese includes six months. English says more than six months.",
+    "zh_page": 28,
+    "en_page": 31
+  },
+  {
+    "id": "C0503",
+    "reason": "Options 1 and 3 describe different offences or penalties.",
+    "zh_page": 38,
+    "en_page": 41
+  },
+  {
+    "id": "C0506",
+    "reason": "The English key adds a NT$900 fine absent from the Chinese option.",
+    "zh_page": 38,
+    "en_page": 41
+  },
+  {
+    "id": "C0508",
+    "reason": "Exact bilingual repeat of C0465.",
+    "zh_page": 38,
+    "en_page": 41
+  },
+  {
+    "id": "C0538",
+    "reason": "The keyed lane signal differs in arrow direction and colour.",
+    "zh_page": 40,
+    "en_page": 44
+  },
+  {
+    "id": "C0569",
+    "reason": "The two prompts and alternative penalty choices differ.",
+    "zh_page": 43,
+    "en_page": 46
+  },
+  {
+    "id": "C0658",
+    "reason": "Exact bilingual repeat of C0273.",
+    "zh_page": 50,
+    "en_page": 54
+  },
+  {
+    "id": "C0720",
+    "reason": "The key describes yellow lines in Chinese and white lines in English.",
+    "zh_page": 55,
+    "en_page": 60
+  },
+  {
+    "id": "C0747",
+    "reason": "Different officer gestures are shown and the keyed traffic directions differ.",
+    "zh_page": 56,
+    "en_page": 62
+  },
+  {
+    "id": "C0792",
+    "reason": "The prohibition includes the stated count only in Chinese.",
+    "zh_page": 60,
+    "en_page": 66
+  },
+  {
+    "id": "C0839",
+    "reason": "The minimum passing distances are inclusive only in Chinese.",
+    "zh_page": 63,
+    "en_page": 69
+  },
+  {
+    "id": "C1035",
+    "reason": "Option 1 includes 3.5 tons in Chinese. English says under 3.5 tons.",
+    "zh_page": 76,
+    "en_page": 83
+  }
+]

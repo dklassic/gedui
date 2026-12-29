@@ -1,0 +1,152 @@
+[
+  {
+    "id": "M0028",
+    "reason": "Choice 3 includes 14 injuries in Chinese but excludes 14 in English.",
+    "zh_page": 3,
+    "en_page": 4
+  },
+  {
+    "id": "M0106",
+    "reason": "The maximum values of the fine ranges are inclusive only in Chinese.",
+    "zh_page": 8,
+    "en_page": 12
+  },
+  {
+    "id": "M0147",
+    "reason": "The lower boundary of choice 3's range needs review across languages.",
+    "zh_page": 12,
+    "en_page": 16
+  },
+  {
+    "id": "M0159",
+    "reason": "The maximum curb weights are inclusive in Chinese. English uses under.",
+    "zh_page": 12,
+    "en_page": 17
+  },
+  {
+    "id": "M0224",
+    "reason": "Choice 3 locates the buckle behind the chin in Chinese and under it in English.",
+    "zh_page": 16,
+    "en_page": 22
+  },
+  {
+    "id": "M0235",
+    "reason": "Choice 3 includes the five-year boundary only in Chinese.",
+    "zh_page": 17,
+    "en_page": 24
+  },
+  {
+    "id": "M0268",
+    "reason": "Check the inclusion of the 40 km/h threshold in the two prompts.",
+    "zh_page": 19,
+    "en_page": 26
+  },
+  {
+    "id": "M0285",
+    "reason": "The 50 and 250 cc limits in choice 1 are inclusive only in Chinese.",
+    "zh_page": 19,
+    "en_page": 28
+  },
+  {
+    "id": "M0293",
+    "reason": "The Chinese transfer condition includes five years. English uses over five years.",
+    "zh_page": 20,
+    "en_page": 29
+  },
+  {
+    "id": "M0338",
+    "reason": "Choice 3 includes ten years only in Chinese.",
+    "zh_page": 23,
+    "en_page": 33
+  },
+  {
+    "id": "M0341",
+    "reason": "The English prompt asks for a document but the options are registration actions.",
+    "zh_page": 23,
+    "en_page": 33
+  },
+  {
+    "id": "M0347",
+    "reason": "The six-month threshold is inclusive in Chinese. English uses more than.",
+    "zh_page": 23,
+    "en_page": 34
+  },
+  {
+    "id": "M0356",
+    "reason": "The Chinese conditions include one intersection. English uses more than one.",
+    "zh_page": 24,
+    "en_page": 35
+  },
+  {
+    "id": "M0357",
+    "reason": "English excludes the stated intersection counts while Chinese includes them.",
+    "zh_page": 24,
+    "en_page": 35
+  },
+  {
+    "id": "M0377",
+    "reason": "The Chinese maximum speeds are inclusive. English uses below.",
+    "zh_page": 25,
+    "en_page": 37
+  },
+  {
+    "id": "M0439",
+    "reason": "The Chinese 550 cc threshold is inclusive. English uses over 550 cc.",
+    "zh_page": 30,
+    "en_page": 44
+  },
+  {
+    "id": "M0442",
+    "reason": "Choice 1 includes two tracks in Chinese. English requires more than two.",
+    "zh_page": 31,
+    "en_page": 44
+  },
+  {
+    "id": "M0652",
+    "reason": "The Chinese maximum speeds are inclusive. English uses below.",
+    "zh_page": 49,
+    "en_page": 69
+  },
+  {
+    "id": "M0674",
+    "reason": "The Chinese minimum clearances are inclusive. English uses more than.",
+    "zh_page": 50,
+    "en_page": 71
+  },
+  {
+    "id": "M0675",
+    "reason": "The Chinese minimum clearances are inclusive. English uses more than.",
+    "zh_page": 50,
+    "en_page": 71
+  },
+  {
+    "id": "M0712",
+    "reason": "The Chinese 550 cc threshold is inclusive. English uses over 550 cc.",
+    "zh_page": 53,
+    "en_page": 74
+  },
+  {
+    "id": "M0713",
+    "reason": "The Chinese 550 cc threshold is inclusive. English uses over 550 cc.",
+    "zh_page": 53,
+    "en_page": 74
+  },
+  {
+    "id": "M0734",
+    "reason": "The Chinese 550 cc threshold is inclusive. English uses over 550 cc.",
+    "zh_page": 55,
+    "en_page": 76
+  },
+  {
+    "id": "M0735",
+    "reason": "The Chinese 550 cc threshold is inclusive. English uses over 550 cc.",
+    "zh_page": 56,
+    "en_page": 77
+  },
+  {
+    "id": "M0736",
+    "reason": "The Chinese 550 cc threshold is inclusive. English uses over 550 cc.",
+    "zh_page": 56,
+    "en_page": 77
+  }
+]

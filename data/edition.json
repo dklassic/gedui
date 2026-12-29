@@ -1,0 +1,9 @@
+{
+  "checked": "2026-12-29",
+  "included": {"car":1067, "moto":783, "scenario":120},
+  "video": {"car":10, "moto":126},
+  "catalog": {
+    "car": "https://www.thb.gov.tw/News_Download.aspx?n=284&sms=12823",
+    "moto": "https://www.thb.gov.tw/News_Download.aspx?PageSize=50&n=82&page=1&sms=12823"
+  }
+}

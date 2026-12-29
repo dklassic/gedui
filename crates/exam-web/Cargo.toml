@@ -1,0 +1,16 @@
+[package]
+name = "exam-web"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+exam-core.workspace = true
+wasm-bindgen = "=0.2.114"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+leptos = { version = "=0.8.14", features = ["csr"] }

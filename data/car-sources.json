@@ -1,0 +1,18 @@
+[
+  {
+    "id": "TC-00579",
+    "url": "https://ws.thb.gov.tw/Download.ashx?icon=..pdf&n=5rG96LuK562G6Kmm6aGM5bqrX%2BWFrOWRijExNS4wNi45LnBkZg%3D%3D&u=LzAwMS9VcGxvYWQvNDM2L3JlbGZpbGUvMTI4MjMvMzAwMDQzLzNlNTY4MzA4LTcxZjctNDMzZC04NDg5LTVjYTZmYTQ0ODY5MS5wZGY%3D",
+    "sha256": "e85e2008823216d306bcc9439d41aac978a2d527868613458094a6c8c682b0de",
+    "date": "2026-12-15",
+    "language": "zh",
+    "count": 1090
+  },
+  {
+    "id": "TC-00578",
+    "url": "https://ws.thb.gov.tw/Download.ashx?icon=..pdf&n=5rG96LuK562G6Kmm6aGM5bqrX%2BiLseaWh%2BWujOaVtOeJiF8xMTXlubRf5ZCr5ZyW56S6XzEwOTDpoYwucGRm&u=LzAwMS9VcGxvYWQvNDM2L3JlbGZpbGUvMTI4MjMvMzAwMDQyL2ZlMzk5YjE4LTBlZWItNDVlZC1hYWQzLTIzZDY4ZmQ4N2Y4Yi5wZGY%3D",
+    "sha256": "ba418e2cbf1e1959527c52bdf15fd1fed8fcf26985415c453895821eb87a43ed",
+    "date": "2026-12-03",
+    "language": "en",
+    "count": 1090
+  }
+]
