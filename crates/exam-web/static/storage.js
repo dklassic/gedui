@@ -10,11 +10,27 @@ const journal = "taiwan-drive-pending";
 // callback runs. Keep a tab-scoped recovery copy only while a write is pending.
 globalThis.addEventListener?.("pagehide", () => {
   try {
-    if (pending) sessionStorage.setItem(journal, JSON.stringify({ writer, sequence, state: pending }));
+    if (pending) {
+      const target = sequence + queued;
+      sessionStorage.setItem(journal, JSON.stringify({ writer, sequence, target, state: pending }));
+    }
   } catch {
     /* IDB still owns the last committed version. */
   }
 });
+// Earlier imports accepted single-element arrays via RegExp coercion and
+// malformed UTF-16 notes. Repair those local records before replaying in Wasm.
+function restore(state) {
+  for (const e of state?.events || []) {
+    if (Array.isArray(e.item)) e.item = String(e.item);
+    if (Array.isArray(e.rev)) e.rev = String(e.rev);
+    if (e.type === "note") e.text = e.text.replace(/[\uD800-\uDFFF]/gu, "\uFFFD");
+  }
+  for (const r of state?.exams || []) {
+    if (Array.isArray(r.uid)) r.uid = String(r.uid);
+  }
+  return state;
+}
 export function open() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open("taiwan-drive", 1);
@@ -29,14 +45,20 @@ export function open() {
         let recovery;
         try {
           const saved = JSON.parse(sessionStorage.getItem(journal));
-          if (saved && (saved.sequence === sequence || saved.writer === get.result?.writer))
-            recovery = saved.state;
+          // A page restored from the back/forward cache can commit more writes
+          // with the same writer ID. Only recover an unfinished queue.
+          if (
+            saved &&
+            (saved.sequence === sequence ||
+              (saved.writer === get.result?.writer && saved.sequence < sequence && sequence < saved.target))
+          )
+            recovery = restore(saved.state);
           sessionStorage.removeItem(journal);
         } catch {
           /* Reload from the committed state. */
         }
         if (recovery) write(recovery).then(() => resolve(recovery), reject);
-        else resolve(get.result?.state);
+        else resolve(restore(get.result?.state));
       };
     };
   });
@@ -84,7 +106,9 @@ export function readBackup(raw) {
       !e ||
       typeof e.id !== "string" ||
       !/^[0-9a-f-]{20,64}$/.test(e.id) ||
+      typeof e.item !== "string" ||
       !/^[CMS]\d{4}$/.test(e.item) ||
+      typeof e.rev !== "string" ||
       !/^[a-f0-9]{24}$/.test(e.rev) ||
       !Number.isSafeInteger(e.at) ||
       e.at < 0 ||
@@ -93,7 +117,13 @@ export function readBackup(raw) {
       throw Error("event");
     const { id, at, item, rev, type } = e;
     const base = { id, at, item, rev, type };
-    if (type === "note" && typeof e.text === "string" && e.text.length <= 2000)
+    // Rust strings require Unicode scalar values. The u flag allows valid surrogate pairs.
+    if (
+      type === "note" &&
+      typeof e.text === "string" &&
+      e.text.length <= 2000 &&
+      !/[\uD800-\uDFFF]/u.test(e.text)
+    )
       return { ...base, text: e.text };
     if (["unsure", "save"].includes(type) && typeof e.value === "boolean") return { ...base, value: e.value };
     if (["reveal", "glance"].includes(type)) return base;

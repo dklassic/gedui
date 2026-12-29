@@ -1894,6 +1894,58 @@ button.tool:hover:not(:disabled),
 #feedback [role="status"] h2.error {
   color: var(--danger);
 }
+.rationale {
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: clamp(12px, 1.5vw, 20px);
+  overflow-wrap: anywhere;
+}
+.rationale h3 {
+  color: var(--green);
+  margin-top: 0.35rem;
+}
+.rationale .source-warning {
+  background: var(--amber);
+  color: var(--umber);
+  border-inline-start: 3px solid var(--gold);
+  padding: 0.65rem 0.8rem;
+}
+.source-notice {
+  display: block;
+  color: var(--umber);
+  margin-bottom: 0.75rem;
+}
+.rationale .reason + .reason,
+.rationale details {
+  margin-top: 0.75rem;
+  border-top: 1px solid var(--line);
+  padding-block: 0.25rem;
+}
+.rationale .mistake strong,
+.rationale .tip strong {
+  display: block;
+  font-size: 0.9rem;
+  margin-bottom: 0.15rem;
+}
+.rationale .reason > .mistake {
+  padding-inline-start: 0.75rem;
+  border-inline-start: 3px solid var(--danger);
+}
+.rationale .reason > .mistake strong {
+  color: var(--danger);
+}
+.rationale .tip {
+  font-size: 0.95rem;
+}
+.rationale .references a {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+  min-height: 44px;
+  padding-top: 0.45rem;
+}
 .study-text {
   min-width: 0;
 }

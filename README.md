@@ -8,7 +8,7 @@
 
 An independent offline web preview for the Taiwanese car and motorcycle written tests. Choose 汽車 or 機車 in the header. Study in Traditional Chinese or English. The browser keeps your answers, notes and bookmarks on this device.
 
-[Implementation plan](docs/implementation-plan.md) · [Capability survey](docs/survey.md) · [Store reviews](docs/store-reviews.md) · [Community discussions](docs/community-discussions.md)
+[Implementation plan](docs/implementation-plan.md) · [Capability survey](docs/survey.md) · [Answer explanations](docs/answer-explanations.md) · [Store reviews](docs/store-reviews.md) · [Community discussions](docs/community-discussions.md)
 
 [Deploy with Cloudflare Workers and R2](docs/cloudflare/README.md) · [GitHub Actions](https://github.com/dklassic/gedui/actions/workflows/ci.yml)
 
@@ -27,7 +27,7 @@ npm run build:full
 npm run preview
 ```
 
-Open [the local preview](http://127.0.0.1:4173/). The first visit downloads about 16 MiB. Wait for **可離線使用 / Ready offline** before disconnecting. Serve `dist/` on localhost or over HTTPS with the correct Wasm MIME type. Opening the HTML as a local file will not work.
+Open [the local preview](http://127.0.0.1:4173/). The offline app and study bank occupy about 17.6 MiB before browser overhead. Wait for **可離線使用 / Ready offline** before disconnecting. Serve `dist/` on localhost or over HTTPS with the correct Wasm MIME type. Opening the HTML as a local file will not work.
 
 On a phone or tablet, open the HTTPS site and select **加入手機主畫面 / Add to your home screen** in the footer, **Settings & backup**, or the offline status dialog. The [local preview of the guide](http://127.0.0.1:4173/#install) covers Safari on iPhone and iPad and Chrome on Android. Open the new icon while online and wait for **Ready offline** there. For timed exams, download the videos for each licence in that same app.
 
@@ -35,7 +35,9 @@ The header and favicon use [mark.svg](crates/exam-web/static/mark.svg). After ch
 
 - **Start practice** draws up to ten questions. Choose a different length, language, scope or recall mode in Custom set. Select a full answer row, change it if needed, then confirm. Mark a correct guess as unsure. It stays correct and becomes due on the next Taiwan calendar day.
 - **Finish the bank** works across visits. It prioritizes fresh items in less-covered chapters, then items whose keys were revealed before any answer. Coverage measures unique answered revisions. Review shows first unaided accuracy separately.
-- **Bank** supports bilingual search, full-width IDs, topic filters, reading, zoomable artwork and answer hiding. Try `C0125`, `M0501` or `S0048` under the corresponding licence. Common mix-ups includes three authored comparisons for each licence. Related questions use wording overlap. Only selected items have an authored explanation.
+- **Bank** supports bilingual search, full-width IDs, topic filters, reading, zoomable artwork and answer hiding. Common mix-ups includes three comparisons for each licence. Related questions use editorial pairings and wording overlap.
+- **With explanations / 附詳解** in Bank or Custom practice covers all 1,964 study questions, including 119 motorcycle scenarios. Try [C0466 in Chinese](docs/design-audit/car-explanation-zh.png) or [S0055 in English](docs/design-audit/motorcycle-explanation-en.png). Check or reveal the answer to see why each choice succeeds or fails. Scored mock results include the same explanations. These AI-generated study notes work offline. Links to rules and source questions open online. You can hide memory aids in Settings. See the [coverage and sources](docs/answer-explanations.md).
+- **Source notes / 題庫提醒** in Bank or Custom practice finds 94 questions with translation issues, ambiguous answers, exceptions or safety cautions. GEDUI displays 31 corrected English translations and keeps the original scoring keys. Read the note after answering and open the source PDF to compare the wording.
 - **Last look** combines current misses, saves and unsure answers. Include earlier, resolved mistakes if needed. It has a separate cursor and leaves grades and due dates unchanged.
 - **Settings & backup** exports a local JSON file with answer events, bookmarks, private notes and exam receipts for both licences. Store it privately. Importing the same file twice does not duplicate records. Running exams, open practice sets, preferences and media stay on this device. Clearing browser data can erase local progress.
 
@@ -65,12 +67,12 @@ Checked 29 December 2026. Adapted from the Highway Bureau, Ministry of Transport
 
 | Material | Published candidates | Offline | Held out | Import notes |
 | --- | ---: | ---: | ---: | --- |
-| [Car main bank](https://www.thb.gov.tw/News_Download.aspx?n=284&sms=12823) | 1,090 | 1,067 | 20 bilingual differences and 3 repeats | [Car](scripts/import/car-notes.md) |
+| [Car main bank](https://www.thb.gov.tw/News_Download.aspx?n=284&sms=12823) | 1,090 | 1,062 | 25 bilingual differences and 3 repeats | [Car](scripts/import/car-notes.md) |
 | [Motorcycle main bank](https://www.thb.gov.tw/News_Download.aspx?PageSize=50&n=82&page=1&sms=12823) | 808 | 783 | 25 bilingual differences | [Motorcycle](scripts/import/moto-notes.md) |
-| Motorcycle scenarios | 120 | 120 | 0 | [Two layouts](docs/supplement.md) |
+| Motorcycle scenarios | 120 | 119 | 1 bilingual difference | [Two layouts](docs/supplement.md) |
 | Car and motorcycle video items | 136 | 136 | 0 in the full build | [Offline video packs](docs/video-import.md) |
 
-The preview includes **1,970 bilingual study questions with 450 illustrations** plus **136 bilingual video questions**. The 10 car and 126 motorcycle video questions use 119 distinct files. The local build stores each distinct file once (590.1 MiB). Keep the MP4s out of version control and check [usage terms](docs/video-import.md#scope-of-use) before any public redistribution. Every paired answer position was checked. Language review was targeted. Differences may remain. The [car](data/car-holds.json) and [motorcycle](data/moto-holds.json) exclusions are decisions for this preview. No claim is made that the Bureau withdrew those questions or that these inventories equal the current exam pool.
+The preview includes **1,964 bilingual study questions with 449 illustrations** plus **136 bilingual video questions**. The 10 car and 126 motorcycle video questions use 119 distinct files. The local build stores each distinct file once (590.1 MiB). Keep the MP4s out of version control and check [usage terms](docs/video-import.md#scope-of-use) before any public redistribution. Every paired answer position was checked. Language review was targeted. Differences may remain. The [car](data/car-holds.json), [motorcycle main](data/moto-holds.json) and [scenario](data/scenario-holds.json) exclusions are decisions for this preview. No claim is made that the Bureau withdrew those questions or that these inventories equal the current exam pool.
 
 ## Build and verification
 

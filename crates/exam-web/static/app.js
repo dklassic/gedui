@@ -25,6 +25,7 @@ const defaults = () => ({
   theme: "auto",
   question: "auto",
 });
+const emptyCatalog = () => ({ search: "", topic: "all", filter: "all", page: 0 });
 let state = defaults(),
   pack,
   engine,
@@ -34,7 +35,7 @@ let state = defaults(),
 let offline = "loading",
   storageError = "",
   pending = [],
-  catalog = { search: "", topic: "all", filter: "all", page: 0 },
+  catalog = emptyCatalog(),
   setup,
   demo,
   timed,
@@ -54,9 +55,12 @@ const fmtDate = (ms) =>
 const rec = (id) => records[id] || {};
 const session = () => state.sessions[licence()];
 function pool(filter = "all", topic = "all", search = "", seed = 0) {
-  return JSON.parse(
-    engine.pool(JSON.stringify({ licence: licence(), filter, topic, search, seed, now: Date.now() })),
-  );
+  // Editorial coverage is independent of the engine's learning records.
+  const editorial = filter === "explained" || filter === "source_notes";
+  const query = { licence: licence(), filter: editorial ? "all" : filter, topic, search, seed, now: Date.now() };
+  const ids = JSON.parse(engine.pool(JSON.stringify(query)));
+  if (filter === "source_notes") return ids.filter((id) => explanationFor(items[id])?.warning);
+  return editorial ? ids.filter((id) => explanationFor(items[id])) : ids;
 }
 function button(action, label, cls = "", value = "", attrs = "") {
   return `<button type="button" data-act="${action}" data-value="${esc(value)}" class="${cls}" ${attrs}>${label}</button>`;
@@ -76,6 +80,8 @@ const installTitle = () => t("加入手機主畫面", "Add to your home screen")
 const pill = (label, cls = "") => `<span class="pill ${cls}">${label}</span>`;
 const filterNames = () => ({
   all: t("全部題目", "All questions"),
+  explained: t("附詳解", "With explanations"),
+  source_notes: t("題庫提醒", "Source notes"),
   remaining: t("尚未作答", "Unanswered"),
   fresh: t("只練新題", "Fresh only"),
   wrong: t("上次答錯", "Last answer wrong"),
@@ -145,11 +151,53 @@ function event(id, type, fields = {}) {
   };
   records[id] = JSON.parse(engine.record(JSON.stringify(e)));
   state.events.push(e);
+  if (type === "reveal" || type === "glance") Object.assign(state, reconcileSessions());
 }
-function replay() {
-  state.events.sort((a, b) => a.at - b.at || (a.id > b.id ? 1 : a.id < b.id ? -1 : 0));
-  engine.replay(JSON.stringify(state.events));
+function replay(events = state.events) {
+  events.sort((a, b) => a.at - b.at || (a.id > b.id ? 1 : a.id < b.id ? -1 : 0));
+  engine.replay(JSON.stringify(events));
+  state.events = events;
   records = JSON.parse(engine.progress());
+}
+function withReceipt(history, licence, { mode, choices, ids, revs, lang }) {
+  return [{ at: Date.now(), licence, mode, choices, ids, revs, lang }, ...history].slice(0, 50);
+}
+// Imports, mock submissions and reading can change eligibility while a drill is paused.
+// Keep the completed prefix, including open feedback. Stage mock changes before committing.
+function reconcileSessions(grades = []) {
+  const sessions = { ...state.sessions };
+  let history = state.history;
+  const graded = new Map(grades.map(({ item, rev }) => [item, rev]));
+  for (const [key, s] of Object.entries(sessions)) {
+    if (!s.ids.length) {
+      delete sessions[key];
+      continue;
+    }
+    if (s.finished || !["remaining", "fresh"].includes(s.filter)) continue;
+    const keep = s.ids.map((id, i) => {
+      if (i < s.index || (s.open && i === s.index)) return true;
+      const r = rec(id);
+      return graded.get(id) !== s.revs[i] && !r.answered && (s.filter !== "fresh" || !r.exposed);
+    });
+    if (keep.every(Boolean)) continue;
+    const ids = s.ids.filter((_, i) => keep[i]);
+    if (!ids.length) {
+      delete sessions[key];
+      continue;
+    }
+    const revs = s.revs.filter((_, i) => keep[i]);
+    const updated = { ...s, ids, revs, finished: s.index >= ids.length };
+    if (!keep[s.index]) {
+      updated.selected = null;
+      updated.unsure = false;
+    }
+    if (updated.finished) {
+      updated.index = ids.length - 1;
+      history = withReceipt(history, key, updated);
+    }
+    sessions[key] = updated;
+  }
+  return { sessions, history };
 }
 function dialog(label, body) {
   const d = $("#dialog");
@@ -528,8 +576,8 @@ function current() {
 function reveal(s) {
   const id = s.ids[s.index];
   if (s.open) return;
-  event(id, s.mode === "last" ? "glance" : "reveal");
   s.open = true;
+  event(id, s.mode === "last" ? "glance" : "reveal");
 }
 function next(s, step = 1) {
   if (s.index + step >= s.ids.length) {
@@ -539,16 +587,7 @@ function next(s, step = 1) {
     }
     if (!s.finished) {
       s.finished = true;
-      state.history.unshift({
-        at: Date.now(),
-        licence: licence(),
-        mode: s.mode,
-        choices: s.choices,
-        ids: s.ids,
-        revs: s.revs,
-        lang: s.lang,
-      });
-      state.history.length = Math.min(50, state.history.length);
+      state.history = withReceipt(state.history, licence(), s);
     }
   } else {
     s.index = Math.max(0, s.index + step);
@@ -561,6 +600,22 @@ function next(s, step = 1) {
   persist();
   render(true);
 }
+// A comparison depends on both wordings, keys and illustrations. Recheck
+// its note and mnemonic before enabling it for a changed question.
+const pairRevisions = {
+  C0466: "62f3f28301104cfc705a6132",
+  C0562: "2bf287d5ba1e7971b9ef5aaa",
+  M0501: "6076e8b23f3ccef064cd9a16",
+  M0500: "91801a41ab5452c4e83f849e",
+  C0125: "3d27346e3adb7342bfc54459",
+  C0126: "b018e46134ad9d89596e0db0",
+  C0002: "30909bf07faa5b60b2e60789",
+  C0003: "033f26eb3aa03f1c0250c7ea",
+  S0048: "d41081dab9aeca496a28e252",
+  S0049: "9171c97dae1a621ac483afb6",
+  M0699: "bffff4335a38bac2106b952c",
+  M0700: "bd4c5486ed95c94604e1ddb1",
+};
 function pairs() {
   return [
     {
@@ -617,12 +672,73 @@ function pairs() {
             tip: t("由下往上讀。", "Read from bottom to top."),
           },
         ]),
-  ];
+  ].filter(({ ids }) => ids.every((id) => items[id] && items[id].rev === pairRevisions[id]));
 }
-function explanation(pair) {
-  return `<h3>${pair.name}</h3><p>${pair.note}</p>${state.tips ? `<p class="tip">${t("記憶提示", "Memory aid")} · ${pair.tip}</p>` : ""}
+function comparison(pair) {
+  return `<h3>${pair.name}</h3><p>${pair.note}</p>
+  <p class="tip" ${state.tips ? "" : "hidden"}>${t("記憶提示", "Memory aid")} · ${pair.tip}</p>
   ${pair.law ? ext(pair.law, t("設置規則第 211 條", "Signals, Article 211")) : ""}
   ${pair.ids.includes("C0125") ? [168, 169].map((n) => ext("https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=K0040014&flno=" + n, t("設置規則第 " + n + " 條", "Markings, Article " + n))).join(" · ") : ""}`;
+}
+// A stored paper can include the old wording and key. Only the current
+// edition's matching study revision may use its editorial explanation.
+function explanationFor(q) {
+  if (!q) return;
+  const current = items[q.id];
+  if (current && current.rev === q.rev && current.key === q.key) return matchingRow(q);
+}
+function matchingRow(q) {
+  const row = pack.explanations?.[q.id];
+  if (row && row.rev === q.rev && row.key === q.key) return row;
+}
+// Give search, study and newly drawn papers the same text. Preserve the
+// source pages, image, learning revision and key from the original record.
+function studyQuestion(q) {
+  const corrected = matchingRow(q)?.correctedEnglish;
+  return corrected ? { ...q, en: { ...q.en, ...corrected } } : q;
+}
+function reportButton(q, lang) {
+  return button("report", t("建立勘誤資料", "Prepare correction"), "text", q.id, `data-lang="${lang}"`);
+}
+function rationale(q, lang, selected, { both = false, receipt = false, paired = false } = {}) {
+  const row = explanationFor(q);
+  if (!row) return "";
+  const other = lang === "zh" ? "en" : "zh";
+  const wrong = selected && selected !== q.key;
+  const choices = [1, 2, 3].filter((n) => n !== q.key && n !== selected);
+  function copy(language) {
+    const { why, mistakes, tip } = row[language];
+    const label = (zh, en) => (language === "zh" ? zh : en);
+    const mistake = (n) => `<p class="mistake" data-choice="${n}">
+      <strong>${n === selected ? label(`你選的 ${n}`, `Your choice · ${n}`) : label(`選項 ${n}`, `Choice ${n}`)}</strong>
+      ${esc(mistakes[n])}</p>`;
+    return `<div class="reason" lang="${language}">
+      <h3>${row.warning ? label("題庫答案", "Official key") + " · " + q.key : label(`為什麼選 ${q.key}？`, `Why is ${q.key} correct?`)}</h3>
+      ${row.warning ? `<p class="source-warning"><strong>${row.correctedEnglish
+        ? label("已修正英文譯文", "English translation corrected")
+        : label("題庫提醒", "Source note")}</strong> ${esc(row.warning[language])}</p>` : ""}
+      <p>${esc(why)}</p>
+      ${wrong ? mistake(selected) : ""}
+      <details><summary>${row.warning ? label("其他選項", "Other choices") : wrong
+        ? label(`選項 ${choices[0]} 錯在哪裡？`, `Why is ${choices[0]} wrong?`)
+        : label("其他選項錯在哪裡？", "Why are the other choices wrong?")}</summary>
+      ${choices.map(mistake).join("")}</details>
+      ${state.tips && tip && !paired ? `<p class="tip"><strong>${label("記憶提示", "Memory aid")}</strong> ${esc(tip)}</p>` : ""}
+    </div>`;
+  }
+  const translation = receipt || paired
+    ? `<details class="translation"><summary>${other === "zh" ? "中文詳解" : "Explanation in English"}</summary>${copy(other)}</details>`
+    : both ? copy(other) : "";
+  return `<section class="rationale" data-id="${esc(q.id)}">
+    <small>${t("雞駕久 · AI 生成詳解", "GEDUI · AI-generated explanation")}</small>
+    ${copy(lang)}
+    ${translation}
+    <div class="references">
+    ${row.rule !== "officialQuestion" ? ext(row.rule.url, row.rule[lang]) : ""}
+    ${row.guidance ? ext(row.guidance.url, row.guidance[lang]) : ""}
+    ${receipt || row.rule === "officialQuestion" ? source(items[q.id], lang) : ""}
+    ${receipt ? reportButton(q, lang) : ""}</div>
+  </section>`;
 }
 function illustration(q, lang) {
   const path = q[lang].image || q.image;
@@ -632,6 +748,7 @@ function illustration(q, lang) {
         `<img src="./data/${esc(path)}" alt="${t("第", "Question ")}${q.no} ${t("題附圖，放大", "illustration, enlarge")}">${icon("zoom")}`,
         "illustration " + (q.section === "scenario" ? "scene" : ""),
         path,
+        `data-question="${esc(q.id)}"`,
       )
     : "";
 }
@@ -647,17 +764,25 @@ function source(q, lang) {
 function markButton(id) {
   return button("save", icon("save") + t("收藏", "Save"), "toggle", id, `aria-pressed="${!!rec(id).saved}"`);
 }
+function choiceList(q, lang) {
+  return `<ol lang="${lang}">${q[lang].choices.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>`;
+}
 function related(q, lang, pair) {
-  const matches = new Set([...(pair?.ids || []), ...JSON.parse(engine.related(q.id))]);
+  const curated = new Set(pair?.ids);
+  for (const id of explanationFor(q)?.related || []) {
+    if (explanationFor(items[id])) curated.add(id);
+  }
+  const matches = new Set([...curated, ...JSON.parse(engine.related(q.id))]);
   matches.delete(q.id);
   const rows = [...matches].slice(0, 2);
   if (!rows.length) return "";
-  return `<details><summary>${t("比較相似題", "Compare similar questions")}</summary>
-    <small>${t("依用詞與編輯配對，點開後顯示答案。", "Matched by wording or editorial pairing. Open a card to see its answer.")}</small>
+  return `<details class="similar"><summary>${t("比較相似題", "Compare similar questions")}</summary>
+    ${pair && explanationFor(q) ? `<p>${pair.note}</p>` : ""}
+    <small>${t("展開題目會顯示答案，並在該駕照的題庫記為看過。", "Opening a card reveals its answer and marks it as seen for that licence.")}</small>
     ${rows
       .map(
         (id) => `<details class="related" data-id="${id}" data-lang="${lang}">
-      <summary>${thumb(items[id], lang)} ${id} · ${pair?.ids.includes(id) ? t("編輯配對", "Editor pair") : t("相似用詞", "Similar wording")}<br>${esc(items[id][lang].q)}</summary>
+      <summary>${thumb(items[id], lang)} ${id.startsWith("C") ? t("汽車", "Car") : t("機車", "Moto")} ${id} · ${curated.has(id) ? t("相關主題", "Related topic") : t("相似用詞", "Similar wording")}<br>${esc(items[id][lang].q)}</summary>
       <div></div></details>`,
       )
       .join("")}</details>`;
@@ -670,8 +795,9 @@ function revealRelated(el) {
     persist();
   }
   el.querySelector("div").innerHTML = `<div class="stack">
-    ${illustration(q, lang)}<ol>${q[lang].choices.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
-    <strong>${t("正確答案", "Answer key")} · ${q.key}</strong>${source(q, lang)}${markButton(id)}</div>`;
+    ${illustration(q, lang)}${choiceList(q, lang)}
+    ${explanationFor(q)?.warning ? "" : `<strong>${t("正確答案", "Answer key")} · ${q.key}</strong>`}
+    ${rationale(q, lang, null, { both: current().both })}${explanationFor(q)?.rule === "officialQuestion" ? "" : source(q, lang)}${markButton(id)}</div>`;
 }
 
 function study() {
@@ -687,7 +813,8 @@ function study() {
     browse = s.mode === "browse",
     last = s.mode === "last";
   const pair = pairs().find((pair) => pair.ids.includes(id));
-  const label = t("正確答案", "Answer key");
+  const flagged = s.open && explanationFor(q)?.warning;
+  const label = flagged ? t("題庫答案", "Official key") : t("正確答案", "Answer key");
   const final = s.index === s.ids.length - 1;
   const forward = button(
     "next",
@@ -707,6 +834,7 @@ function study() {
         ${last ? `<div>${(s.reasons[id] || []).map((k) => pill(filterNames()[k])).join(" ")}</div>` : ""}
         <div class="study-question">${illustration(q, lang)}
         <div class="study-text"><h2 class="prompt" lang="${lang}">${esc(q[lang].q)}</h2>
+        ${!s.open && explanationFor(q)?.warning ? `<small class="source-notice">${t("題庫原文有疑義或適用條件，作答後請看題庫提醒。", "The source needs clarification. Check the note after answering.")}</small>` : ""}
         ${s.open && s.both ? `<p lang="${other}">${esc(q[other].q)}</p>` : ""}
         <div class="options">${q[lang].choices
           .map((choice, i) => {
@@ -746,17 +874,17 @@ function study() {
       <aside class="tint stack" id="feedback">
         ${
           s.open
-            ? `<div role="status"><h2 class="${grade && s.selected !== q.key ? "error" : ""}">${grade ? (s.selected === q.key ? t("答對了", "Correct") : t("答錯了", "Incorrect")) : label}</h2>
-          <p><strong>${grade ? label + " · " : ""}${q.key}</strong>　${esc(q[lang].choices[q.key - 1])}</p>
+            ? `<div role="status"><h2 class="${grade && s.selected !== q.key ? "error" : ""}">${grade && !flagged ? (s.selected === q.key ? t("答對了", "Correct") : t("答錯了", "Incorrect")) : label}</h2>
+          <p><strong>${grade && !flagged ? label + " · " : ""}${q.key}</strong>　${flagged ? t("請參閱下方題庫提醒", "See the source note below") : esc(q[lang].choices[q.key - 1])}</p>
           ${s.unsure ? `<p>${t("已加入不確定清單", "Marked unsure")}</p>` : ""}</div>
-          ${pair ? explanation(pair) : ""}
+          ${rationale(q, lang, s.selected, { both: s.both }) || (pair ? comparison(pair) : "")}
           ${button("both", icon("compare") + t("中英對照", "Compare languages"), "toggle", "", `aria-pressed="${!!s.both}"`)}
           ${button("note", t("私人筆記", "Private note"), "", id)}
           ${r.note ? `<p class="note">${esc(r.note)}</p>` : ""}
           ${related(q, lang, pair)}
           <details><summary>${t("官方原文與勘誤", "Official wording & corrections")}</summary>
           <p>${source(q, "zh")}</p><p>${source(q, "en")}</p>
-          ${button("report", t("建立勘誤資料", "Prepare correction"), "text", id)}</details>`
+          ${reportButton(q, lang)}</details>`
             : `<h2>${t("本組進度", "This set")}</h2><p>${
                 grade
                   ? t(
@@ -841,6 +969,7 @@ function review() {
     </section></div></article>`;
 }
 function compare() {
+  const explained = pool("explained").length;
   return `<article class="panel">${heading(t("易混淆題", "Common mix-ups"), title())}
     <section class="pad stack"><p>${t("對照兩個容易混淆的情境。展開後會顯示答案並記為看過。", "Compare a pair. Opening it reveals the answers and records exposure.")}</p>
     ${pairs()
@@ -850,6 +979,7 @@ function compare() {
       )
       .join("")}
     <label class="inline"><input type="checkbox" id="tips" ${state.tips ? "checked" : ""}>${t("顯示記憶提示", "Show memory aids")}</label>
+    ${explained ? button("review-group", icon("book") + t("查看附詳解的題目", "Browse questions with explanations") + " · " + count(explained), "", "explained") : ""}
     </section></article>`;
 }
 function openPair(details) {
@@ -859,12 +989,15 @@ function openPair(details) {
     .map((id) => {
       const q = items[id];
       if (!rec(id).answered && !rec(id).exposed) event(id, "reveal");
+      const reason = rationale(q, lang, null, { paired: true });
       return `<aside class="tint stack">${illustration(q, lang)}<p>${esc(q[lang].q)}</p>
-      <strong>${esc(q[lang].choices[q.key - 1])}</strong>${source(q, lang)}${markButton(id)}</aside>`;
+      <strong>${q.key} · ${esc(q[lang].choices[q.key - 1])}</strong>
+      ${reason ? `<details class="breakdown"><summary>${t("選項與詳解", "Choices and explanation")}</summary>${choiceList(q, lang)}${reason}</details>` : ""}
+      ${source(q, lang)}${markButton(id)}</aside>`;
     })
     .join(
       "",
-    )}</div>${explanation(pair)}${button("pair", t("練習這兩題", "Practise this pair"), "primary", details.dataset.pair)}`;
+    )}</div>${comparison(pair)}${button("pair", t("練習這兩題", "Practise this pair"), "primary", details.dataset.pair)}`;
   persist();
 }
 
@@ -949,18 +1082,18 @@ function sources() {
     ...(car() ? [] : pack.sources.scenario),
     ...pack.sources.video.filter((v) => v.id.startsWith(car() ? "TC" : "NTM")),
   ];
-  const held = pack.holds[bank];
+  const held = car() ? pack.holds.car : [...pack.holds.moto, ...pack.holds.scenario];
   return `<article class="panel">${heading(t("題庫與來源", "Sources & edition"), statusBadge())}
     <div class="split">
       <section class="tint stack"><h2>${title()} · ${t("練習版", "Preview")}</h2>
         <strong>${count(pool().length)} · ${pack.edition.checked}</strong>
         <p>${t(
-          `主題庫收錄 ${pack.edition.included[bank]} 題${car() ? "" : "，另收錄 120 題情境題"}。未收錄 ${held.length} 題待核對或重複題，另有 ${pack.edition.video[bank]} 題可在模擬考頁面下載影片。`,
-          `Includes ${pack.edition.included[bank]} main questions${car() ? "" : " and 120 scenarios"}. Excludes ${held.length} duplicate or disputed items. Another ${pack.edition.video[bank]} video questions are available in timed exams.`,
+          `主題庫收錄 ${pack.edition.included[bank]} 題${car() ? "" : `，另收錄 ${pack.edition.included.scenario} 題情境題`}。未收錄 ${held.length} 題待核對或重複題，另有 ${pack.edition.video[bank]} 題可在模擬考頁面下載影片。`,
+          `Includes ${pack.edition.included[bank]} main questions${car() ? "" : ` and ${pack.edition.included.scenario} scenarios`}. Excludes ${held.length} duplicate or disputed items. Another ${pack.edition.video[bank]} video questions are available in timed exams.`,
         )}</p>
         <details><summary>${t("暫不收錄的題號", "Excluded questions")}</summary>
           <ul>${held.map((h) => `<li>${esc(h.id)} · <span lang="en">${esc(h.reason)}</span></li>`).join("")}</ul></details>
-        <p>${t("依公路局中英文 PDF 整理，重排選項與題幹的版面，部分圖示題補上閱讀提示。已比對答案位置，譯文仍可能有差異。實際考試以官方公告為準。", "Adapted from official Chinese and English PDFs. The layout is reformatted, with neutral prompts for some illustrations. Answer positions were compared. Translation differences may remain. Check current official guidance before the exam.")}</p>
+        <p>${t("依公路局中英文 PDF 整理，重排選項與題幹的版面，部分圖示題補上閱讀提示。已比對答案位置，部分英文誤譯已修正，答題後可查看題庫提醒。實際考試以官方公告為準。", "Adapted from official Chinese and English PDFs. The layout is reformatted, with neutral prompts for some illustrations. Answer positions were compared. Where an English translation reverses a safety instruction or answer, a corrected translation may appear. Check the source notes after answering. Check current official guidance before the exam.")}</p>
         ${ext(pack.edition.catalog[bank], t("交通部公路局題庫", "Highway Bureau question bank"))}
         ${ext("https://www.thb.gov.tw/cp.aspx?n=439", t("政府網站資料開放宣告", "Government reuse notice"))}
       </section>
@@ -1067,7 +1200,7 @@ function changeLicence(key) {
   if (key !== licence()) {
     state.licence = key;
     delete state.archived[key];
-    catalog = { search: "", topic: "all", filter: "all", page: 0 };
+    catalog = emptyCatalog();
     demo = null;
   }
   persist();
@@ -1113,8 +1246,8 @@ function handle(action, v, el) {
           offline === "stale"
             ? t("關閉所有分頁後重新開啟即可使用新版。", "Close all tabs and reopen to use the update.")
             : t(
-                "首次連線時會下載兩種駕照的題庫與附圖，約 16 MB。完成後可離線使用。影片請至模擬考另行下載。官方網站及原始 PDF 需連線。",
-                "Both banks and illustrations download on first use, about 16 MB. Download the video pack under Mock exam. Official sites and PDFs need a connection.",
+                "首次連線時會下載兩種駕照的題庫、附圖與詳解，約 18 MB。完成後可離線使用。影片請至模擬考另行下載。官方網站及原始 PDF 需連線。",
+                "Both banks, illustrations and explanations download on first use, about 18 MB. Download the video pack under Mock exam. Official sites and PDFs need a connection.",
               )
         }</p>
         ${offline === "error" ? button("retry", t("重試下載", "Retry download")) : ""}
@@ -1142,7 +1275,7 @@ function handle(action, v, el) {
       catalog = { search: "", topic: "all", filter: v, page: 0 };
       return go("bank");
     case "reset":
-      catalog = { search: "", topic: "all", filter: "all", page: 0 };
+      catalog = emptyCatalog();
       return render(true);
     case "page":
       catalog.page += Number(v);
@@ -1156,7 +1289,7 @@ function handle(action, v, el) {
     case "pair":
       return startSet({ ids: pairs()[Number(v)].ids });
     case "repeat":
-      return startSet({ ids: s.ids.slice(), lang: s.lang, mode: s.mode === "last" ? "last" : "practice" });
+      return startSet({ ids: s.ids.slice(), lang: s.lang, mode: s.mode });
     case "errors":
       return startSet({ ids: s.choices.filter((c) => !c.correct).map((c) => c.id), lang: s.lang });
     case "save":
@@ -1209,18 +1342,25 @@ function handle(action, v, el) {
         <button class="primary">${t("儲存筆記", "Save note")}</button></form>`,
       );
     case "report": {
-      const q = items[id];
+      const q = items[v];
+      const lang = el.dataset.lang;
+      const row = explanationFor(q);
+      const card = el.closest(".rationale");
+      const both = card ? card.querySelector(".translation[open]") : s?.both;
+      const version = row
+        ? `\n${t("詳解", "Explanation")} v${row.version} · ${both ? "zh + en" : lang} · ${row.checked}`
+        : "";
       return dialog(
         t("勘誤資料", "Correction details"),
         `<div class="stack"><p>${t("複製以下資料附上您的說明。未自動傳送任何資料。", "Copy these details with your comments. Nothing has been sent.")}</p>
         <textarea readonly rows="4">${q.id} · ${q.rev}
-${s.lang} · ${pack.edition.checked}
-ZH p. ${q.zh.page} · EN p. ${q.en.page}</textarea>${source(q, s.lang)}</div>`,
+${lang} · ${pack.edition.checked}
+ZH p. ${q.zh.page} · EN p. ${q.en.page}${esc(version)}</textarea>${source(q, lang)}</div>`,
       );
     }
     case "zoom":
       return dialog(
-        id || t("附圖", "Illustration"),
+        esc(el.dataset.question),
         `<img class="zoom" src="./data/${esc(v)}" alt="${t("題目附圖", "Question diagram")}">`,
       );
     case "prev":
@@ -1257,25 +1397,17 @@ ZH p. ${q.zh.page} · EN p. ${q.en.page}</textarea>${source(q, s.lang)}</div>`,
       return $("#file").click();
     case "merge": {
       const merged = new Map([...pending, ...state.events].map((e) => [e.id, e]));
+      try {
+        replay([...merged.values()]);
+      } catch {
+        return invalidBackup();
+      }
       pending = [];
       state.exams = [...new Map([...pendingExams, ...state.exams].map((r) => [r.uid, r])).values()]
         .sort((a, b) => b.ended - a.ended)
         .slice(0, 30);
       pendingExams = [];
-      state.events = [...merged.values()];
-      replay();
-      for (const set of Object.values(state.sessions)) {
-        if (!set.finished && !set.open && ["remaining", "fresh"].includes(set.filter)) {
-          const keep = set.ids.map(
-            (id, i) => i < set.index || (!rec(id).answered && (set.filter !== "fresh" || !rec(id).exposed)),
-          );
-          set.revs = set.revs.filter((_, i) => keep[i]);
-          set.ids = set.ids.filter((_, i) => keep[i]);
-          set.selected = null;
-          set.unsure = false;
-          set.finished = set.index >= set.ids.length;
-        }
-      }
+      Object.assign(state, reconcileSessions());
       persist();
       return go("review");
     }
@@ -1290,6 +1422,10 @@ ZH p. ${q.zh.page} · EN p. ${q.en.page}</textarea>${source(q, s.lang)}</div>`,
       );
     case "destroy":
       state = defaults();
+      catalog = emptyCatalog();
+      demo = setup = null;
+      pending = [];
+      pendingExams = [];
       replay();
       persist();
       return go("home");
@@ -1325,12 +1461,16 @@ async function importProgress(file) {
       ) + t(` 模擬考新增 ${examCount} 筆。`, ` New exam receipts: ${examCount}.`),
     );
   } catch {
-    pending = [];
-    dialog(
-      t("無法匯入", "Unable to import"),
-      t("請選擇有效的「雞駕久」備份檔。", "Choose a valid GEDUI backup file."),
-    );
+    invalidBackup();
   }
+}
+function invalidBackup() {
+  pending = [];
+  pendingExams = [];
+  dialog(
+    t("無法匯入", "Unable to import"),
+    t("請選擇有效的「雞駕久」備份檔。", "Choose a valid GEDUI backup file."),
+  );
 }
 // A fold changes the width while the keyboard typically changes only the
 // height. Reflow in CSS without recreating a playing video or focused answer.
@@ -1410,7 +1550,9 @@ function listen() {
   });
   document.addEventListener("change", (e) => {
     const { id, value, checked } = e.target;
-    if (id === "query" || id === "exam-lang" || state.exam) return;
+    // These text inputs already refresh on input. Replacing the launch
+    // button's text on blur can swallow the first click in WebKit.
+    if (id === "query" || id === "custom" || id === "exam-lang" || state.exam) return;
     if (e.target.closest("#setup")) return sizeSetup();
     if (["topic", "filter"].includes(id)) {
       catalog[id] = value;
@@ -1423,7 +1565,11 @@ function listen() {
       state.dates[licence()] = value;
       return persist();
     }
-    if (id === "tips") state.tips = checked;
+    if (id === "tips") {
+      state.tips = checked;
+      document.querySelectorAll(".pair .tip").forEach((tip) => (tip.hidden = !checked));
+      return persist();
+    }
     if (id === "theme") state.theme = value;
     if (id === "auto") {
       state.autoReveal = checked;
@@ -1435,8 +1581,9 @@ function listen() {
   document.addEventListener(
     "toggle",
     (e) => {
-      if (e.target.matches("details.pair") && e.target.open) openPair(e.target);
-      if (e.target.matches("details.related") && e.target.open) revealRelated(e.target);
+      if (!e.target.isConnected || !e.target.open) return;
+      if (e.target.matches("details.pair")) openPair(e.target);
+      if (e.target.matches("details.related")) revealRelated(e.target);
     },
     true,
   );
@@ -1449,9 +1596,10 @@ async function boot() {
   await init();
   pack = await file;
   pack.media = await fetch("./data/media.json").then((r) => r.json());
-  items = Object.fromEntries(pack.questions.map((q) => [q.id, q]));
+  const questions = pack.questions.map(studyQuestion);
+  items = Object.fromEntries(questions.map((q) => [q.id, q]));
   videos = pack.videos;
-  engine = new Study(JSON.stringify(pack.questions));
+  engine = new Study(JSON.stringify(questions));
   try {
     state = { ...state, ...(await storage.open()) };
   } catch {
@@ -1466,8 +1614,13 @@ async function boot() {
         changed = true;
       }
     }
+  const reconciled = reconcileSessions();
+  const completed = reconciled.history !== state.history;
+  Object.assign(state, reconciled);
   timed = createExam({
     t,
+    rationale,
+    explanationFor,
     esc,
     button,
     link,
@@ -1488,8 +1641,9 @@ async function boot() {
       }
     },
     state: () => state,
-    pack,
+    pack: { ...pack, questions },
     replay,
+    reconcileSessions,
     storageError: () => storageError,
     notify: (err) => {
       storageError = err.message;
@@ -1498,10 +1652,12 @@ async function boot() {
   });
   $("#loading").remove();
   listen();
+  // Rendering can immediately submit an expired paper. Queue any cursor
+  // cleanup first so it cannot restore the attempt after the receipt commits.
+  if (changed || completed) persist();
   render();
   install();
   if (changed) {
-    persist();
     dialog(
       t("題庫已更新", "Bank updated"),
       t(

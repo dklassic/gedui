@@ -6,6 +6,12 @@
     "en_page": 2
   },
   {
+    "id": "C0062",
+    "reason": "English adds drugs to the alcohol prompt and omits the lifetime restriction in option 1.",
+    "zh_page": 5,
+    "en_page": 6
+  },
+  {
     "id": "C0087",
     "reason": "Chinese includes age six in the prompt. English says under six.",
     "zh_page": 7,
@@ -48,6 +54,24 @@
     "en_page": 17
   },
   {
+    "id": "C0240",
+    "reason": "The key specifies plate suspension in Chinese and a vehicle violation record in English.",
+    "zh_page": 18,
+    "en_page": 21
+  },
+  {
+    "id": "C0244",
+    "reason": "The English key adds three demerit points for failure to yield without an accident.",
+    "zh_page": 19,
+    "en_page": 21
+  },
+  {
+    "id": "C0258",
+    "reason": "The English prompt includes suspension. Chinese specifies revocation with a lifetime ban.",
+    "zh_page": 20,
+    "en_page": 23
+  },
+  {
     "id": "C0284",
     "reason": "Chinese includes half a turn. English says more than half a turn.",
     "zh_page": 22,
@@ -74,6 +98,12 @@
   {
     "id": "C0503",
     "reason": "Options 1 and 3 describe different offences or penalties.",
+    "zh_page": 38,
+    "en_page": 41
+  },
+  {
+    "id": "C0505",
+    "reason": "Only Chinese specifies a U-turn across a crosswalk. Option 3 describes different offences.",
     "zh_page": 38,
     "en_page": 41
   },

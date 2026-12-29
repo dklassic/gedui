@@ -25,6 +25,9 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data"
 CACHE = ROOT / ".cache" / "supplement"
 OPTION = re.compile(r"[（(]\s*([123])\s*[）)]")
+SCENARIO_HOLDS = {
+    "S0082": "The keyed passing distance includes half a metre in Chinese. English requires over half a metre.",
+}
 
 
 def require(test, message):
@@ -114,7 +117,7 @@ def scenarios(docs):
     zh = docs["NTM-00366"]
     en = [docs["NTM-00067"], docs["NTM-00087"]]
     require(len(zh) == 120 and all(len(d) == 60 for d in en), "Scenario count changed")
-    rows, assets = [], {}
+    rows, held, assets = [], [], {}
     for i, page in enumerate(zh):
         section, position = divmod(i, 60)
         no = position + 1
@@ -127,9 +130,15 @@ def scenarios(docs):
         require(sum(ImageStat.Stat(delta).mean) < 5, f"{code} artwork differs")
         require(artwork["ext"] == "jpeg", f"{code} unexpected encoding")
         image = f"scenario/{i+1:04d}.jpg"
+        # Verify every published illustration, including those held out of the app.
         assets[image] = artwork["image"]
+        if code in SCENARIO_HOLDS:
+            held.append({"id": code, "reason": SCENARIO_HOLDS[code],
+                         "zh_page": cn["page"], "en_page": eng["page"]})
+            continue
         rows.append({"id": code, "no": no, "key": key, "zh": cn, "en": eng, "image": image})
-    return rows, assets
+    require(len(held) == len(SCENARIO_HOLDS), "Unknown held scenario ID")
+    return rows, held, assets
 
 
 def video_table(document, licence, language):
@@ -202,9 +211,10 @@ def main():
     parser.add_argument("--check", action="store_true", help="compare with generated files")
     args = parser.parse_args()
     docs = load_documents(args.fetch)
-    rows, output = scenarios(docs)
+    rows, held, output = scenarios(docs)
     refs = videos(docs)
     output["scenario.json"] = compact(rows)
+    output["scenario-holds.json"] = (json.dumps(held, indent=2, ensure_ascii=False) + "\n").encode()
     output["video-references.json"] = compact(refs)
     for relative, content in output.items():
         path = DATA / relative
@@ -214,7 +224,7 @@ def main():
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
-    print(f"Verified {len(rows)} paired motorcycle scenarios, {len(refs)} video references")
+    print(f"Motorcycle scenarios · {len(rows)} included · {len(held)} held · {len(refs)} video references")
 
 
 if __name__ == "__main__":

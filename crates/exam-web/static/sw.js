@@ -9,21 +9,26 @@ self.addEventListener("install", (event) =>
     (async () => {
       const cache = await caches.open(release);
       const entries = Object.entries(assets);
+      const group = new AbortController();
       async function download() {
-        while (entries.length) {
+        while (entries.length && !group.signal.aborted) {
           const [file, expected] = entries.pop();
           const url = resolve(file);
-          const response = await fetch(url, { cache: "no-store" });
+          const response = await fetch(url, { cache: "no-store", signal: group.signal });
           if (!response.ok) throw Error("Unavailable asset " + file);
           const digest = await crypto.subtle.digest("SHA-256", await response.clone().arrayBuffer());
           const actual = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
           if (actual !== expected) throw Error("Edition changed during download " + file);
+          group.signal.throwIfAborted();
           await cache.put(url, response);
         }
       }
+      const pending = Array.from({ length: 6 }, download);
       try {
-        await Promise.all(Array.from({ length: 6 }, download));
+        await Promise.all(pending);
       } catch (error) {
+        group.abort();
+        await Promise.allSettled(pending);
         await caches.delete(release);
         throw error;
       }

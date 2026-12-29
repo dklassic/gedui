@@ -4,6 +4,8 @@ Taiwan storefronts and public sources checked 29 December 2026 · [Project brief
 
 **Keep the path from an answer to an explanation and another attempt.** The strongest opportunity is to remember the difference between getting an answer right, guessing it and recognizing the rule later. A learner should be able to review all three cases and know which scores came from a timed, unassisted test.
 
+The [answer explanation survey](answer-explanations.md) compares the same railway-crossing question in both apps and documents GEDUI’s 1,964 bilingual explanations, including reasons for each wrong choice.
+
 ## What the evidence supports
 
 The [Taiwan listing](https://apps.apple.com/tw/app/id1018150472) showed 4.8 out of 5 from roughly 19,000 ratings. [Apple’s metadata](https://itunes.apple.com/lookup?id=1018150472&country=tw) dated version 2.35.25 to 23 December in Taiwan. The listing markets a 2027 edition based on December 2026 content. The marketing year tells us little about the effective date of a particular rule.

@@ -31,20 +31,37 @@ export async function download(files, signal, progress) {
   const cache = await caches.open(namespace);
   const { missing, needed, count } = await inventory(files);
   const estimate = await navigator.storage?.estimate?.().catch(() => null);
+  signal.throwIfAborted();
   if (estimate?.quota && estimate.quota - estimate.usage < needed) throw error("quota");
   let done = count;
   progress(done);
+  const group = new AbortController();
+  const cancel = () => group.abort(signal.reason);
   async function take() {
-    while (missing.length && !signal.aborted) {
+    while (missing.length && !group.signal.aborted) {
       const item = missing.shift(),
         path = url(item);
-      const response = await fetch(path, { cache: "no-store", signal });
+      const response = await fetch(path, { cache: "no-store", signal: group.signal });
       const blob = await verified(response, item);
+      group.signal.throwIfAborted();
       await cache.put(path, new Response(blob, { headers: { "Content-Type": "video/mp4" } }));
-      if (!signal.aborted) progress(++done);
+      if (!group.signal.aborted) progress(++done);
     }
   }
-  await Promise.all([take(), take(), take()]);
+  signal.throwIfAborted();
+  signal.addEventListener("abort", cancel);
+  const pending = [take(), take(), take()];
+  try {
+    await Promise.all(pending);
+    signal.throwIfAborted();
+  } catch (e) {
+    // Stop sibling fetches and let any in-flight cache writes finish before a retry or removal.
+    group.abort();
+    await Promise.allSettled(pending);
+    throw e;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
 }
 
 export async function remove(files) {
@@ -63,7 +80,8 @@ export async function loadClip(item) {
   }
 }
 
-async function probe(blob) {
+async function probe(blob, signal) {
+  signal.throwIfAborted();
   const player = document.createElement("video");
   const link = URL.createObjectURL(blob);
   player.muted = true;
@@ -72,10 +90,13 @@ async function probe(blob) {
   try {
     await new Promise((resolve, reject) => {
       const timeout = setTimeout(() => finish(false), 15000);
+      const cancel = () => finish(false);
       const finish = (ok) => {
         clearTimeout(timeout);
-        ok ? resolve() : reject(error("decode"));
+        signal.removeEventListener("abort", cancel);
+        ok ? resolve() : reject(signal.aborted ? signal.reason : error("decode"));
       };
+      signal.addEventListener("abort", cancel);
       player.onloadeddata = () =>
         finish(player.videoWidth > 0 && player.duration > 0 && Number.isFinite(player.duration));
       player.onerror = () => finish(false);
@@ -103,25 +124,30 @@ export async function prepare(questions, language, signal, progress, resume = fa
       let blob;
       if (q.media) {
         blob = await loadClip(q.media);
-        await probe(blob);
+        await probe(blob, signal);
       } else {
         const path = q[language].image || q.image;
         const pin = new URL(`./pin/${q.id}/${q.rev}/${language}`, document.baseURI).href;
         const saved = await cache.match(pin);
         const src = saved || (!resume && (await fetch("./data/" + path, { signal })));
-        if (!src?.ok) throw error("image");
-        blob = await src.blob();
         const preview = new Image();
-        preview.src = URL.createObjectURL(blob);
         try {
+          if (!src?.ok) throw error("image");
+          blob = await src.blob();
+          preview.src = URL.createObjectURL(blob);
           await preview.decode();
         } catch {
+          // A damaged pin must not poison future papers. Resume still requires the original bytes.
+          if (saved) await cache.delete(pin);
+          signal.throwIfAborted();
           throw error("image");
         } finally {
-          URL.revokeObjectURL(preview.src);
+          if (preview.src) URL.revokeObjectURL(preview.src);
         }
+        signal.throwIfAborted();
         if (!saved) await cache.put(pin, new Response(blob));
       }
+      signal.throwIfAborted();
       media.set(q.id, URL.createObjectURL(blob));
       progress(++done, candidates.length);
     }

@@ -38,17 +38,22 @@ KEYS_SHA256 = "dbdca054e7d879232999d9ef2f766ea60bc8701c1f4653fdb00f8a08cf43ec4a"
 # equivalent. Keep them out of the paired pack until individually reviewed.
 HOLD = {
     17: "Option 2 uses 12 years in Chinese and 5 years in English.",
+    62: "English adds drugs to the alcohol prompt and omits the lifetime restriction in option 1.",
     87: "Chinese includes age six in the prompt. English says under six.",
     88: "The Chinese prompt includes the selected age. English says under.",
     136: "The two illustrations use different bicycle signs.",
     148: "Option 1 includes 15 km/h in Chinese. English says below 15 km/h.",
     178: "Option 2 includes ten years in Chinese. English says over ten years.",
     190: "The English prompt additionally covers Article 33 control regulations.",
+    240: "The key specifies plate suspension in Chinese and a vehicle violation record in English.",
+    244: "The English key adds three demerit points for failure to yield without an accident.",
+    258: "The English prompt includes suspension. Chinese specifies revocation with a lifetime ban.",
     284: "Chinese includes half a turn. English says more than half a turn.",
     325: "Chinese includes one month. English says more than one month.",
     355: "The ten-year inspection threshold is inclusive only in Chinese.",
     378: "Chinese includes six months. English says more than six months.",
     503: "Options 1 and 3 describe different offences or penalties.",
+    505: "Only Chinese specifies a U-turn across a crosswalk. Option 3 describes different offences.",
     506: "The English key adds a NT$900 fine absent from the Chinese option.",
     538: "The keyed lane signal differs in arrow direction and colour.",
     569: "The two prompts and alternative penalty choices differ.",
@@ -244,7 +249,7 @@ def build(zh, en):
             item["image"] = path
             outputs[path] = illustration(zh, left.images)
         questions.append(item)
-    if (len(questions), len(held), len(outputs)) != (1067, 23, 189):
+    if (len(questions), len(held), len(outputs)) != (1062, 28, 189):
         raise ValueError("Unexpected car inventory")
     outputs["car.json"] = encode(questions)
     outputs["car-holds.json"] = (json.dumps(held, indent=2, ensure_ascii=False) + "\n").encode()
@@ -269,7 +274,7 @@ def main():
         (DATA / "car").mkdir(parents=True, exist_ok=True)
         for path, payload in files.items():
             (DATA / path).write_bytes(payload)
-    print("Car · 1,090 bilingual rows · 20 held · 3 repeats · 1,067 included · 189 illustrations")
+    print("Car · 1,090 bilingual rows · 25 held · 3 repeats · 1,062 included · 189 illustrations")
 
 
 if __name__ == "__main__":

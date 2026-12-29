@@ -106,13 +106,16 @@ export function createExam(ctx) {
 
   function setup() {
     const car = licence() === "car";
-    return `<section class="tint stack exam-setup">
+    return `<section class="panel stack exam-setup">
       <div class="row between"><h2>${t("計時模擬考", "Timed mock exam")}</h2><span class="pill">${car ? "2026-06-30" : "2026-01-30"} ${t("起", "rules")}</span></div>
       <div class="exam-facts">
         <div><strong>50</strong>${t("題", "questions")}</div><div><strong>30</strong>${t("分鐘", "minutes")}</div><div><strong>85</strong>${t("分及格", "pass mark")}</div>
       </div>
       <p>${car ? t("5 題影片、45 題選擇題，含速度管理。", "5 videos and 45 other questions, including collision speed.") : t("10 題影片、5 題情境圖及 35 題一般選擇題。", "10 videos, 5 illustrated scenarios and 35 other questions.")} ${t("每題 2 分，答對 43 題及格。", "2 points each. 43 correct to pass.")}</p>
-      <label>${t("考試語言", "Exam language")}<select id="exam-lang"><option value="zh">繁體中文</option><option value="en" ${questionLang() === "en" ? "selected" : ""}>English</option></select></label>
+      <div class="exam-fields">
+        <label>${t("考試語言", "Exam language")}<select id="exam-lang"><option value="zh">繁體中文</option><option value="en" ${questionLang() === "en" ? "selected" : ""}>English</option></select></label>
+        <label>${t("預計考試日（可留白）", "Exam date (optional)")}<input id="exam-date" type="date" value="${esc(state().dates[licence()])}"></label>
+      </div>
       <div id="exam-media" class="stack" aria-live="polite"></div>
       ${button("exam-start", icon("test") + t("開始模擬考", "Start timed exam"), "primary", "", "disabled")}
       <small>${t("影片與附圖確認可播放後才開始計時。", "The timer starts after media checks pass.")}</small>
@@ -128,7 +131,7 @@ export function createExam(ctx) {
     const rows = results();
     if (!rows.length) return "";
     const recent = rows.filter((r) => r.score).slice(0, 5);
-    return `<section class="pad stack"><h2>${t("模擬考紀錄", "Mock history")}</h2>
+    return `<section class="panel pad stack"><h2>${t("模擬考紀錄", "Mock history")}</h2>
      ${recent.length ? `<small>${t("最近成績（由新到舊）", "Recent scores, newest first")} · ${recent.map((r) => r.score.points).join(" · ")}</small>` : ""}
      ${rows.map((r) => button("exam-review", `<span>${fmtDate(r.ended)} · ${langLabel(r.lang)}</span><strong>${r.score ? r.score.points + " / 100" : t("已中斷", "Interrupted")}</strong>${icon("next")}`, "chapter", r.uid)).join("")}</section>`;
   }
@@ -344,6 +347,7 @@ export function createExam(ctx) {
     const staged = {
       ...state(),
       events: [...state().events, ...events],
+      ...ctx.reconcileSessions(events),
       exam: null,
       exams: [result, ...state().exams].slice(0, 30),
     };
@@ -638,6 +642,13 @@ export function createExam(ctx) {
       q = r.questions?.[i],
       chosen = r.answers[i],
       key = r.keys[i];
+    const matched = q && q.id === r.ids[i] && key === q.key && (!r.revs || r.revs[i] === revision(q));
+    const row = matched && ctx.explanationFor(q);
+    const current = indexed[r.ids[i]];
+    // Older papers may have shown an English translation that reverses the
+    // question. Keep the saved words and score without endorsing that wording.
+    const oldTranslation = r.lang === "en" && q && current && !q.media &&
+      (q.en.q !== current.en.q || q.en.choices.some((choice, j) => choice !== current.en.choices[j]));
     const tip = value
       ? value.passed
         ? t("及格", "Passed")
@@ -654,6 +665,8 @@ export function createExam(ctx) {
               : `<h2>${tip}</h2><p>${t("題目媒體無法播放。保留已作答內容，不影響成績。請重新下載影片或檢查裝置後再試。", "Media could not play. Your choices are preserved without a score. Check your device and the video pack before retrying.")}</p>`
           }
           <h2>${i + 1} / 50 · ${esc(r.ids[i])} ${r.flags[i] ? "⚑" : ""}</h2>
+          ${oldTranslation ? `<p class="source-warning">${t("這份考卷使用舊版英文。請在題庫查看目前的題目與選項。", "This paper used earlier English wording. Check the current question and choices in Bank.")}</p>` : ""}
+          ${(!value || oldTranslation) && row?.warning ? `<p class="source-warning" lang="${r.lang}">${esc(row.warning[r.lang])}</p>` : ""}
           ${
             q
               ? `<p class="prompt" lang="${r.lang}">${esc(q[r.lang].q)}</p>
@@ -664,13 +677,16 @@ export function createExam(ctx) {
                  ? `<img class="review-image" alt="${t("題目附圖", "Question diagram")}" src="./data/${esc(q[r.lang].image || q.image)}">`
                  : ""
            }
-           ${q[r.lang].choices.map((c, j) => `<div class="choice btn ${key === j + 1 ? "correct" : chosen === j + 1 ? "wrong" : ""}"><b>${j + 1}</b><span>${esc(c)}</span>${key === j + 1 ? "✓" : ""}${chosen === j + 1 ? t("已選", "Chosen") : ""}</div>`).join("")}`
+           ${q[r.lang].choices.map((c, j) => `<div class="choice btn ${oldTranslation ? "" : key === j + 1 ? "correct" : chosen === j + 1 ? "wrong" : ""}"><b>${j + 1}</b><span>${esc(c)}</span>${!oldTranslation && key === j + 1 ? "✓" : ""}${chosen === j + 1 ? t("已選", "Chosen") : ""}</div>`).join("")}`
               : t(
                   "此題版本已變更，僅顯示原始作答紀錄。",
                   "This revision has changed. Only the original receipt remains.",
                 )
           }
-          <p>${t("你的答案", "Your answer")} · ${chosen || t("未作答", "Blank")}　${t("正確答案", "Answer key")} · ${key}</p>
+          <p>${t("你的答案", "Your answer")} · ${chosen || t("未作答", "Blank")}　${row?.warning || oldTranslation ? t("題庫答案", "Official key") : t("正確答案", "Answer key")} · ${key}</p>
+          ${value && row && !oldTranslation
+            ? ctx.rationale(q, r.lang, chosen, { receipt: true })
+            : ""}
           <div class="row between">${button("exam-detail", icon("back") + t("上一題", "Previous"), "", i - 1, i === 0 ? "disabled" : "")}
           ${button("exam-detail", t("下一題", "Next") + icon("arrow"), "", i + 1, i === 49 ? "disabled" : "")}</div>
         </section>
@@ -739,7 +755,8 @@ export function createExam(ctx) {
       $("#content").innerHTML = receipt();
       const r = selectedResult(),
         q = r?.questions[detail];
-      if (r?.score && q && !q.media && !r.answers[detail]) ctx.expose(q);
+      // Interrupted papers show keys too, but none of their choices were graded.
+      if (q && !q.media && (!r.score || !r.answers[detail])) ctx.expose(q);
       attachReview();
       return true;
     }
@@ -783,6 +800,7 @@ export function createExam(ctx) {
       const array = (a) => Array.isArray(a) && a.length === 50;
       if (
         !r ||
+        typeof r.uid !== "string" ||
         !/^[-0-9a-f]{36}$/.test(r.uid) ||
         !["zh", "en"].includes(r.lang) ||
         !["car", "moto"].includes(r.licence) ||

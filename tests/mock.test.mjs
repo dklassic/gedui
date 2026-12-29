@@ -370,20 +370,271 @@ mock("expired on return: submit saved answers, expose only blanks actually revie
   await p.waitForSelector("[data-act=exam-resume]");
   const a = (await stored()).exam;
   assert.equal(a.lang, "en");
+  // A bank update also invalidates an old reading cursor on the next launch.
+  // Its cleanup must never overwrite the timeout transaction.
+  await p.evaluate(async (state) => {
+    const { write } = await import("./storage.js");
+    state.reading = { car: { ids: ["C0240"], revs: ["4ba91ceb8b650823753e9b06"] } };
+    await write(state);
+  }, await stored());
   await p.goto("about:blank");
   await p.clock.fastForward(31 * 60000);
   await p.goto(origin);
   await p.waitForURL(/#receipt-/);
   const state = await stored();
+  assert.equal(state.exam, null);
+  assert.equal(state.reading.car, undefined);
   assert.equal(state.exams.length, 1);
   assert.equal(state.exams[0].reason, "timeout");
   assert.equal(state.exams[0].ended, a.deadline);
   assert.equal(state.exams[0].answers[6], 3);
   assert.equal(state.events.length, 1);
+  await p.getByText("題庫已更新", { exact: true }).waitFor();
+  await hit("close");
+  await p.reload();
+  await p.waitForSelector("[data-act=exam-detail]");
+  assert.equal((await stored()).exams.length, 1);
   await hit("exam-detail", 5);
   await hit("exam-detail", 5);
   assert.deepEqual(
     (await stored()).events.filter((e) => e.type === "glance").map((e) => e.item),
     [a.ids[5]],
   );
+});
+
+mock("interrupted receipt records keys viewed, never grades the unscored choices", async (t) => {
+  const { p, hit, start, stored } = await setup(t, "car");
+  await start();
+  const { ids } = (await stored()).exam;
+  await hit("exam-jump", 5);
+  await hit("exam-answer", 2);
+  await hit("exam-jump", 0);
+  await p.dispatchEvent("#hazard", "error");
+  await p.getByText("中斷 · 不計分").waitFor();
+  assert.deepEqual((await stored()).events, []);
+  for (const i of [5, 6, 5]) await hit("exam-detail", i);
+  const { events } = await stored();
+  assert.deepEqual(
+    events.map((e) => [e.type, e.item]),
+    [["glance", ids[5]], ["glance", ids[6]]],
+  );
+});
+
+mock("submitted answers leave the remaining queue in the same transaction", async (t) => {
+  const { p, go, hit, start, stored } = await setup(t, "car");
+  await go("bank");
+  await p.fill("#query", "C0316");
+  await p.selectOption("#filter", "remaining");
+  await hit("filtered");
+  await p.click("#launch");
+  await p.locator("[data-act=confirm]").waitFor();
+  assert.deepEqual((await stored()).sessions.car.ids, ["C0316"]);
+  await go("test");
+  await start();
+  await hit("exam-jump", (await stored()).exam.ids.indexOf("C0316"));
+  await hit("exam-answer", 1);
+  await hit("exam-submit");
+  await hit("exam-confirm");
+  await p.waitForURL(/#receipt-/);
+  const state = await stored();
+  assert.equal(state.events[0].item, "C0316");
+  assert.equal(state.sessions.car, undefined);
+  await go("home");
+  await p.reload();
+  await p.locator("[data-act=quick]").waitFor();
+
+  await go("settings");
+  const file = p.waitForEvent("download");
+  await hit("export");
+  const backup = JSON.parse(await readFile(await (await file).path(), "utf8"));
+  backup.exams[0].uid = [backup.exams[0].uid];
+  await p.setInputFiles("#file", {
+    name: "bad-id.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(backup)),
+  });
+  await p.getByText("無法匯入", { exact: true }).waitFor();
+});
+
+mock("offline explanations unlock only on scored receipts with matching question revisions", async (t) => {
+  const { p, hit, go, start, stored } = await setup(t, "car");
+  // Find a reproducible paper against the installed edition. Keep UUIDs and other random draws intact.
+  const explanations = await p.evaluate(async () => {
+    const { ExamBank } = await import("./pkg/exam_web.js");
+    const { questions, videos, explanations } = await (await fetch("./data/bank.json")).json();
+    const bank = new ExamBank(JSON.stringify([...questions, ...videos]));
+    try {
+      for (let seed = 1; seed <= 20000; seed++) {
+        const { ids } = JSON.parse(bank.draw("car", "2026-12-29", seed));
+        if (!ids.includes("C0466") || !ids.includes("C0562")) continue;
+        const random = crypto.getRandomValues.bind(crypto);
+        crypto.getRandomValues = (a) => (a instanceof Uint32Array && a.length === 1 ? a.fill(seed) : random(a));
+        return explanations;
+      }
+      throw Error("Could not draw both flashing signal questions");
+    } finally {
+      bank.free();
+    }
+  });
+  const noHints = async () => {
+    assert.equal(await p.locator(".rationale, .mistake, .tip, a[href*='law.moj.gov.tw']").count(), 0);
+    const text = await p.locator("body").textContent();
+    for (const lang of ["en", "zh"]) assert.ok(!text.includes(explanations.C0466[lang].why));
+  };
+  await p.selectOption("#exam-lang", "en");
+  await start();
+  const { ids, uid } = (await stored()).exam;
+  const red = ids.indexOf("C0466");
+  const yellow = ids.indexOf("C0562");
+  assert.ok(red >= 5 && yellow >= 5);
+  await hit("exam-jump", red);
+  await noHints();
+  await hit("exam-answer", 1);
+  await hit("exam-jump", red);
+  await p.waitForSelector("[data-act=exam-answer][aria-pressed=true]");
+  await noHints();
+  await hit("exam-submit");
+  await noHints();
+  await p.clock.fastForward(31 * 60000);
+  await p.getByText("時間到", { exact: true }).waitFor();
+  await hit("exam-detail", red);
+  const panel = p.locator('.rationale[data-id="C0466"]');
+  const wrong = panel.locator("[lang=en]");
+  assert.ok((await wrong.innerText()).includes(explanations.C0466.en.why));
+  const selected = wrong.locator('.mistake[data-choice="1"]');
+  assert.ok(await selected.isVisible());
+  assert.ok((await selected.innerText()).includes(explanations.C0466.en.mistakes["1"]));
+  const alternative = wrong.locator('details .mistake[data-choice="3"]');
+  await alternative.waitFor({ state: "attached" });
+  assert.equal(await alternative.isVisible(), false);
+  await wrong.locator("details > summary").click();
+  await alternative.waitFor();
+  assert.ok((await alternative.innerText()).includes(explanations.C0466.en.mistakes["3"]));
+  const translation = panel.locator("[lang=zh]");
+  assert.equal(await translation.isVisible(), false);
+  await panel.locator("details:has([lang=zh]) > summary").click();
+  await translation.waitFor();
+  assert.ok((await translation.innerText()).includes(explanations.C0466.zh.why));
+  assert.equal(await panel.locator("a[href*='law.moj.gov.tw']").getAttribute("href"), explanations.C0466.rule.url);
+  await hit("report");
+  const report = await p.inputValue("#dialog textarea");
+  assert.ok(report.includes("C0466") && report.includes("zh + en"));
+  assert.ok(report.includes("v" + explanations.C0466.version));
+  assert.ok(!report.includes(uid));
+  await hit("close");
+
+  await hit("exam-detail", yellow);
+  const blank = p.locator('.rationale[data-id="C0562"] [lang=en]');
+  assert.ok((await blank.innerText()).includes(explanations.C0562.en.why));
+  assert.equal(await blank.locator(".mistake:visible").count(), 0);
+  for (const choice of [1, 2])
+    await blank.locator('details .mistake[data-choice="' + choice + '"]').waitFor({ state: "attached" });
+  const { exams: [receipt], events } = await stored();
+  assert.equal(receipt.reason, "timeout");
+  assert.equal(receipt.answers[red], 1);
+  assert.equal(receipt.answers[yellow], 0);
+  assert.deepEqual(
+    events.map((e) => [e.type, e.item]),
+    [["grade", "C0466"], ["glance", "C0562"]],
+  );
+
+  await go("test");
+  await start();
+  await p.dispatchEvent("#hazard", "error");
+  await p.getByText("中斷 · 不計分").waitFor();
+  await hit("exam-detail", red);
+  await p.locator(".work h2").filter({ hasText: "C0466" }).waitFor();
+  await noHints();
+
+  await go("test");
+  await start();
+  await hit("exam-jump", red);
+  await hit("exam-answer", 2);
+  await hit("exam-submit");
+  await hit("exam-confirm");
+  await hit("exam-detail", red);
+  await panel.waitFor();
+  assert.equal(await panel.locator(".mistake:visible").count(), 0);
+  assert.equal((await stored()).exams[0].reason, "submitted");
+
+  // An older local receipt keeps its original prompt and key even after a bank update.
+  const state = await stored();
+  state.exams.find((r) => r.uid === uid).questions[red].rev = "000000000000000000000000";
+  await p.evaluate(async (state) => {
+    const { write } = await import("./storage.js");
+    await write(state);
+  }, state);
+  await p.reload();
+  await go("receipt-" + uid);
+  await p.getByText("時間到", { exact: true }).waitFor();
+  await hit("exam-detail", red);
+  await p.locator(".work h2").filter({ hasText: "C0466" }).waitFor();
+  assert.equal(await p.locator(".work .choice.correct b").innerText(), "2");
+  await noHints();
+  await hit("exam-detail", yellow);
+  await blank.waitFor();
+});
+
+mock("corrected English turns keep their original key and never reveal the note during a paper", async (t) => {
+  const { p, hit, go, start, stored } = await setup(t, "moto");
+  const row = await p.evaluate(async () => {
+    const { ExamBank } = await import("./pkg/exam_web.js");
+    const { questions, videos, explanations } = await (await fetch("./data/bank.json")).json();
+    const bank = new ExamBank(JSON.stringify([...questions, ...videos]));
+    try {
+      for (let seed = 1; seed <= 5000; seed++) {
+        const { ids } = JSON.parse(bank.draw("moto", "2026-12-29", seed));
+        if (!ids.includes("M0578")) continue;
+        const random = crypto.getRandomValues.bind(crypto);
+        crypto.getRandomValues = (a) => (a instanceof Uint32Array && a.length === 1 ? a.fill(seed) : random(a));
+        return explanations.M0578;
+      }
+      throw Error("Could not draw M0578");
+    } finally {
+      bank.free();
+    }
+  });
+  await p.selectOption("#exam-lang", "en");
+  await start();
+  const { exam } = await stored();
+  const pos = exam.ids.indexOf("M0578");
+  assert.ok(pos >= 0);
+  assert.equal(exam.questions[pos].en.q, row.correctedEnglish.q);
+  assert.deepEqual(exam.questions[pos].en.choices, row.correctedEnglish.choices);
+  await hit("exam-jump", pos);
+  assert.equal(await p.locator(".prompt").innerText(), row.correctedEnglish.q);
+  assert.match(await p.locator("#exam-options").innerText(), /The vehicle turning left/);
+  assert.equal(await p.locator(".source-warning, .rationale").count(), 0);
+  await hit("exam-answer", 2);
+  await hit("exam-submit");
+  await hit("exam-confirm");
+  await hit("exam-detail", pos);
+  const card = p.locator('.rationale[data-id="M0578"]');
+  await card.waitFor();
+  assert.equal(await p.locator(".prompt").innerText(), row.correctedEnglish.q);
+  assert.ok((await card.innerText()).includes(row.warning.en));
+  assert.equal((await stored()).exams[0].keys[pos], 2);
+
+  await go("test");
+  await p.selectOption("#exam-lang", "en");
+  await start();
+  await p.dispatchEvent("#hazard", "error");
+  await p.getByText("Interrupted · Unscored").waitFor();
+  await hit("exam-detail", pos);
+  assert.equal(await p.locator(".rationale").count(), 0);
+  assert.ok((await p.locator(".source-warning").innerText()).includes(row.warning.en));
+
+  const state = await stored();
+  await p.evaluate(async ({ state, pos, uid }) => {
+    const { write } = await import("./storage.js");
+    const { questions } = await (await fetch("./data/bank.json")).json();
+    state.exams.find((r) => r.uid === uid).questions[pos] = questions.find((q) => q.id === "M0578");
+    await write(state);
+  }, { state, pos, uid: exam.uid });
+  await p.reload();
+  await go("receipt-" + exam.uid);
+  await hit("exam-detail", pos);
+  await p.getByText(/This paper used earlier English wording/).waitFor();
+  assert.equal(await p.locator(".choice.correct, .rationale").count(), 0);
+  assert.notEqual(await p.locator(".prompt").innerText(), row.correctedEnglish.q);
 });

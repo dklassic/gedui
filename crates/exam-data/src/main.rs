@@ -1,5 +1,6 @@
 //! Build a deterministic edition from accepted offline snapshots. No network access.
 use exam_core::Question;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -7,6 +8,263 @@ use std::{
     env, fs, io,
     path::{Component, Path},
 };
+
+type ImageDigest = [u8; 32];
+
+fn hash_artwork(hash: &mut Sha256, [shared, zh, en]: [Option<ImageDigest>; 3]) {
+    // Match the viewer's per-language fallback. Keep the published encoding
+    // for no illustration or a single illustration shared by both languages.
+    let zh = zh.or(shared);
+    let en = en.or(shared);
+    if zh == en {
+        if let Some(digest) = zh {
+            hash.update(digest);
+        }
+        return;
+    }
+    hash.update([u8::from(zh.is_some()), u8::from(en.is_some())]);
+    for digest in [zh, en].into_iter().flatten() {
+        hash.update(digest);
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Explanation {
+    rev: String,
+    key: u8,
+    version: u32,
+    method: String,
+    reviewer: String,
+    checked: String,
+    rule: Reference,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    guidance: Option<Rule>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warning: Option<Warning>,
+    #[serde(rename = "correctedEnglish", skip_serializing_if = "Option::is_none")]
+    corrected_english: Option<Translation>,
+    zh: Rationale,
+    en: Rationale,
+    related: Vec<String>,
+}
+
+// Technical and scenario explanations can point directly at the question's
+// language-specific source page instead of claiming a statutory basis.
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Reference {
+    Article(Rule),
+    Source(Source),
+}
+
+#[derive(Deserialize, Serialize)]
+enum Source {
+    #[serde(rename = "officialQuestion")]
+    OfficialQuestion,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Warning {
+    zh: String,
+    en: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Translation {
+    q: String,
+    choices: [String; 3],
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Rule {
+    url: String,
+    zh: String,
+    en: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Rationale {
+    why: String,
+    mistakes: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tip: Option<String>,
+}
+
+fn valid_review_date(date: &str) -> bool {
+    let [y, m, d] = date.split('-').collect::<Vec<_>>()[..] else {
+        return false;
+    };
+    if (y.len(), m.len(), d.len()) != (4, 2, 2)
+        || ![y, m, d]
+            .iter()
+            .all(|s| s.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return false;
+    }
+    let year = y.parse::<u32>().unwrap();
+    let leap = year.is_multiple_of(400) || (year.is_multiple_of(4) && !year.is_multiple_of(100));
+    let days = match m {
+        "02" if leap => 29,
+        "02" => 28,
+        "04" | "06" | "09" | "11" => 30,
+        "01" | "03" | "05" | "07" | "08" | "10" | "12" => 31,
+        _ => 0,
+    };
+    year > 0 && (1..=days).contains(&d.parse::<u8>().unwrap())
+}
+
+fn valid_rule_url(url: &str) -> bool {
+    let Some((code, article)) = url
+        .strip_prefix("https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=")
+        .and_then(|s| s.split_once("&flno="))
+    else {
+        return false;
+    };
+    code.len() == 8
+        && code.as_bytes()[0].is_ascii_uppercase()
+        && code[1..].bytes().all(|b| b.is_ascii_digit())
+        && article.matches('-').count() <= 1
+        && article
+            .split('-')
+            .all(|n| !n.is_empty() && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn valid_guidance_url(url: &str) -> bool {
+    let Some((host, path)) = url.strip_prefix("https://").and_then(|s| s.split_once('/')) else {
+        return false;
+    };
+    !path.is_empty()
+        && !url.contains(char::is_whitespace)
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        && (host.ends_with(".gov.tw")
+            || matches!(
+                host,
+                "www.redcross.org"
+                    | "cpr.heart.org"
+                    | "www.usfa.fema.gov"
+                    | "www.nhtsa.gov"
+                    | "www.mvacf.org.tw"
+                    | "ownersmanual.hyundai.com"
+            ))
+}
+
+impl Explanation {
+    fn validate(&self, id: &str) -> Result<(), &'static str> {
+        if self.version == 0
+            || self.method.trim().is_empty()
+            || self.reviewer.trim().is_empty()
+            || !valid_review_date(&self.checked)
+        {
+            return Err("missing or invalid editorial provenance");
+        }
+        if let Reference::Article(rule) = &self.rule {
+            if rule.zh.trim().is_empty() || rule.en.trim().is_empty() || !valid_rule_url(&rule.url)
+            {
+                return Err(
+                    "expected bilingual rule citations and a Ministry of Justice article URL",
+                );
+            }
+        }
+        if self
+            .warning
+            .as_ref()
+            .is_some_and(|w| w.zh.trim().is_empty() || w.en.trim().is_empty())
+        {
+            return Err("source warnings need both languages");
+        }
+        if let Some(guide) = &self.guidance {
+            if guide.zh.trim().is_empty()
+                || guide.en.trim().is_empty()
+                || !valid_guidance_url(&guide.url)
+            {
+                return Err("expected bilingual guidance with a trusted HTTPS source");
+            }
+        }
+        if let Some(text) = &self.corrected_english {
+            if self.warning.is_none()
+                || text.q.trim().is_empty()
+                || text.choices.iter().any(|s| s.trim().is_empty())
+            {
+                return Err(
+                    "a corrected translation needs a source warning, prompt and three choices",
+                );
+            }
+        }
+        if self.zh.tip.is_some() != self.en.tip.is_some() {
+            return Err("memory aids need both languages");
+        }
+        for text in [&self.zh, &self.en] {
+            if text.why.trim().is_empty() || text.tip.as_ref().is_some_and(|t| t.trim().is_empty())
+            {
+                return Err("empty explanation or memory aid");
+            }
+            if text.mistakes.len() != 2
+                || (1..=3).any(|n| {
+                    n != self.key
+                        && text
+                            .mistakes
+                            .get(&n.to_string())
+                            .is_none_or(|s| s.trim().is_empty())
+                })
+            {
+                return Err("explain both incorrect choices and only those choices");
+            }
+        }
+        let mut seen = HashSet::new();
+        if self
+            .related
+            .iter()
+            .any(|other| other == id || other.trim().is_empty() || !seen.insert(other))
+        {
+            return Err("expected distinct related question IDs other than the current item");
+        }
+        Ok(())
+    }
+}
+
+fn active_explanations(
+    questions: &[Question],
+    drafts: BTreeMap<String, Value>,
+) -> io::Result<BTreeMap<String, Explanation>> {
+    let study: BTreeMap<_, _> = questions
+        .iter()
+        .filter(|q| q.section != "video" && !q.id.starts_with('V'))
+        .map(|q| (q.id.as_str(), q))
+        .collect();
+    let mut active = BTreeMap::new();
+    for (id, raw) in drafts {
+        let Some(question) = study.get(id.as_str()) else {
+            eprintln!("Omitting explanation for {id}: no active study question");
+            continue;
+        };
+        if raw["rev"] != question.rev || raw["key"] != question.key {
+            eprintln!("Omitting explanation for {id}: revision or answer key changed");
+            continue;
+        }
+        let invalid = |reason| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("Explanation {id}: {reason}"),
+            )
+        };
+        let entry: Explanation = serde_json::from_value(raw).map_err(|e| invalid(e.to_string()))?;
+        entry.validate(&id).map_err(|e| invalid(e.to_owned()))?;
+        active.insert(id, entry);
+    }
+    // A comparison needs both ends to have passed the same revision checks.
+    let ids: HashSet<_> = active.keys().cloned().collect();
+    for entry in active.values_mut() {
+        entry.related.retain(|id| ids.contains(id));
+    }
+    Ok(active)
+}
 
 fn main() -> io::Result<()> {
     let out = env::args_os().nth(1).expect("usage: exam-data OUTPUT_DIR");
@@ -21,6 +279,8 @@ fn main() -> io::Result<()> {
         let rows: Vec<Question> = serde_json::from_slice(&fs::read(format!("data/{bank}.json"))?)?;
         let refs: Vec<Value> =
             serde_json::from_slice(&fs::read(format!("data/{bank}-sources.json"))?)?;
+        let held: Vec<Value> =
+            serde_json::from_slice(&fs::read(format!("data/{bank}-holds.json"))?)?;
         assert_eq!(
             Some(rows.len() as u64),
             edition["included"][bank].as_u64(),
@@ -33,24 +293,17 @@ fn main() -> io::Result<()> {
                 assert_eq!(src["sha256"].as_str().unwrap().len(), 64);
                 total += src["count"].as_u64().unwrap();
             }
-            assert!(
-                total >= rows.len() as u64,
-                "incomplete {lang} provenance in {bank}"
-            );
-        }
-        if bank != "scenario" {
-            let held: Vec<Value> =
-                serde_json::from_slice(&fs::read(format!("data/{bank}-holds.json"))?)?;
-            for row in &held {
-                assert!(ids.insert(row["id"].as_str().unwrap().to_string()));
-                assert!(!row["reason"].as_str().unwrap().is_empty());
-            }
             assert_eq!(
-                rows.len() + held.len(),
-                refs[0]["count"].as_u64().unwrap() as usize
+                total,
+                (rows.len() + held.len()) as u64,
+                "unexpected {lang} inventory in {bank}"
             );
-            holds.insert(bank, held);
         }
+        for row in &held {
+            assert!(ids.insert(row["id"].as_str().unwrap().to_string()));
+            assert!(!row["reason"].as_str().unwrap().is_empty());
+        }
+        holds.insert(bank, held);
         sources.insert(bank, refs);
         for mut q in rows {
             assert!(
@@ -92,7 +345,9 @@ fn main() -> io::Result<()> {
                 &q.en.q,
                 &q.en.choices,
             ))?);
-            for name in [&q.image, &q.zh.image, &q.en.image].into_iter().flatten() {
+            let mut artwork = [None; 3];
+            for (slot, name) in artwork.iter_mut().zip([&q.image, &q.zh.image, &q.en.image]) {
+                let Some(name) = name else { continue };
                 let path = Path::new(name);
                 assert!(
                     path.starts_with(bank)
@@ -105,15 +360,21 @@ fn main() -> io::Result<()> {
                         || bytes.starts_with(b"RIFF"),
                     "invalid image {name}"
                 );
-                hash.update(Sha256::digest(&bytes));
+                *slot = Some(Sha256::digest(&bytes).into());
                 fs::create_dir_all(out.join(path).parent().unwrap())?;
                 fs::write(out.join(path), bytes)?;
             }
+            hash_artwork(&mut hash, artwork);
             q.rev = format!("{:.24}", format!("{:x}", hash.finalize()));
             all.push(q);
         }
     }
     all.sort_by_key(|q| q.id.clone());
+    // Editorial updates must never change the learning revision or enter a live exam.
+    let explanations = active_explanations(
+        &all,
+        serde_json::from_slice(&fs::read("data/explanations.json")?)?,
+    )?;
     let mut videos: Vec<Value> = serde_json::from_slice(&fs::read("data/video-references.json")?)?;
     let mut clip_ids = HashSet::new();
     for bank in ["car", "moto"] {
@@ -155,8 +416,10 @@ fn main() -> io::Result<()> {
         "video",
         serde_json::from_slice(&fs::read("data/video-sources.json")?)?,
     );
-    let pack =
-        json!({"edition":edition,"sources":sources,"questions":all,"holds":holds,"videos":videos});
+    let pack = json!({
+        "edition": edition, "sources": sources, "questions": all, "holds": holds,
+        "videos": videos, "explanations": explanations
+    });
     let data = serde_json::to_vec(&pack)?;
     println!(
         "{} bilingual questions · {:x}",
@@ -164,4 +427,167 @@ fn main() -> io::Result<()> {
         Sha256::digest(&data)
     );
     fs::write(out.join("bank.json"), data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn question(id: &str) -> Question {
+        let body = json!({"q":"Question", "choices":["One","Two","Three"], "page":1});
+        serde_json::from_value(json!({
+            "id":id, "no":1, "rev":"a".repeat(24), "key":1, "zh":body, "en":body
+        }))
+        .unwrap()
+    }
+
+    fn draft() -> Value {
+        json!({
+            "key":1, "rev":"a".repeat(24), "version":1, "method":"Original", "reviewer":"Editor",
+            "checked":"2026-12-29",
+            "rule":{
+                "url":"https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=K0040013&flno=104",
+                "zh":"第104條", "en":"Article 104"
+            },
+            "zh":{"why":"原因", "mistakes":{"2":"原因二","3":"原因三"}},
+            "en":{"why":"Reason", "mistakes":{"2":"Second","3":"Third"}},
+            "related":[]
+        })
+    }
+
+    #[test]
+    fn explanations_require_current_study_items_at_both_ends() {
+        let mut questions = ["S0055", "C0153", "M0483", "M0500", "VC0001"].map(question);
+        questions[2].rev = "b".repeat(24);
+        questions[3].key = 2;
+        questions[4].section = "video".into();
+        let mut first = draft();
+        first["related"] = json!(["M0483", "C0153", "M0500", "S0082", "VC0001"]);
+        first["zh"]["tip"] = json!("記憶提示");
+        first["en"]["tip"] = json!("Memory aid");
+        let mut drafts = BTreeMap::new();
+        for id in ["C0153", "M0483", "M0500", "S0082", "VC0001"] {
+            drafts.insert(id.to_owned(), draft());
+        }
+        drafts.insert("S0055".into(), first.clone());
+        let active = active_explanations(&questions, drafts).unwrap();
+        first["related"] = json!(["C0153"]);
+        assert_eq!(json!(active), json!({"C0153":draft(), "S0055":first}));
+    }
+
+    #[test]
+    fn supplemental_guidance_requires_a_trusted_origin_and_both_labels() {
+        let mut row = draft();
+        row["guidance"] =
+            json!({"en":"First aid", "zh":"急救", "url":"https://www.redcross.org/first-aid"});
+        let valid = |row: &Value| {
+            serde_json::from_value::<Explanation>(row.clone())
+                .unwrap()
+                .validate("M0042")
+                .is_ok()
+        };
+        assert!(valid(&row));
+        row["guidance"]["zh"] = json!(" ");
+        assert!(!valid(&row));
+        assert!(valid_guidance_url("https://www.motc.gov.tw/path?a=1"));
+        for url in [
+            "http://www.motc.gov.tw/page",
+            "https://www.redcross.org.example.org/page",
+            "https://www.motc.gov.tw@other.org/page",
+            "https://www.motc.gov.tw/",
+        ] {
+            assert!(!valid_guidance_url(url));
+        }
+    }
+
+    #[test]
+    fn official_question_references_and_warnings_are_explicit() {
+        let mut row = draft();
+        row["rule"] = json!("officialQuestion");
+        row["warning"] = json!({"zh":"勘誤", "en":"Correction"});
+        let package = |row: &Value| {
+            active_explanations(
+                &[question("S0055")],
+                BTreeMap::from([("S0055".into(), row.clone())]),
+            )
+        };
+        assert_eq!(json!(package(&row).unwrap()["S0055"]), row);
+        row["correctedEnglish"] = json!({"q":"New translation", "choices":["One","Two","Three"]});
+        assert!(package(&row).is_ok());
+        row["warning"] = Value::Null;
+        assert!(package(&row).is_err());
+        row["warning"] = json!({"zh":"勘誤", "en":"Correction"});
+        row["correctedEnglish"]["choices"] = json!(["One", "Two"]);
+        assert!(package(&row).is_err());
+        row.as_object_mut().unwrap().remove("correctedEnglish");
+        row["warning"]["en"] = json!(" ");
+        assert!(package(&row).is_err());
+        row["warning"] = json!({"en":"Correction"});
+        assert!(package(&row).is_err());
+        row.as_object_mut().unwrap().remove("warning");
+        for rule in [json!("unknown"), Value::Null, json!({})] {
+            row["rule"] = rule;
+            assert!(package(&row).is_err());
+        }
+    }
+
+    #[test]
+    fn incomplete_or_untraceable_explanations_fail_packaging() {
+        for (field, value) in [
+            ("/version", json!(0)),
+            ("/method", json!(" ")),
+            ("/reviewer", Value::Null),
+            ("/checked", json!("2026-02-29")),
+            ("/checked", json!("2026-1-10")),
+            ("/rule/en", json!("")),
+            ("/rule/url", json!("https://example.org/LawClass/LawSingle.aspx?pcode=K0040013&flno=104")),
+            ("/rule/url", json!("https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=K0040013&flno=104&other=1")),
+            ("/zh/why", json!(" ")),
+            ("/en/mistakes", json!({"2":"Second"})),
+            ("/zh/mistakes", json!({"1":"一","3":"三"})),
+            ("/en/mistakes/3", json!(" ")),
+            ("/related", json!(["S0055"])),
+        ] {
+            let mut row = draft();
+            *row.pointer_mut(field).unwrap() = value;
+            let drafts = BTreeMap::from([("S0055".into(), row)]);
+            assert!(active_explanations(&[question("S0055")], drafts).is_err(), "{field}");
+        }
+        let mut row = draft();
+        row["zh"]["tip"] = json!("記憶提示");
+        let drafts = BTreeMap::from([("S0055".into(), row)]);
+        assert!(active_explanations(&[question("S0055")], drafts).is_err());
+        assert!(valid_review_date("2024-02-29"));
+    }
+
+    fn revision(artwork: [Option<ImageDigest>; 3]) -> ImageDigest {
+        let mut hash = Sha256::new();
+        hash_artwork(&mut hash, artwork);
+        hash.finalize().into()
+    }
+
+    #[test]
+    fn artwork_revisions_track_what_each_language_displays() {
+        let a = Some([1; 32]);
+        let b = Some([2; 32]);
+        let shared = revision([a, None, None]);
+        let zh_only = revision([None, a, None]);
+        let en_only = revision([None, None, a]);
+        assert_ne!(shared, zh_only);
+        assert_ne!(shared, en_only);
+        assert_ne!(zh_only, en_only);
+        assert_ne!(revision([None, a, b]), revision([None, b, a]));
+        assert_eq!(revision([a, None, b]), revision([None, a, b]));
+        assert_eq!(revision([a, b, None]), revision([None, b, a]));
+        assert_eq!(revision([None, a, a]), shared);
+    }
+
+    #[test]
+    fn shared_and_absent_artwork_keep_published_revisions() {
+        let digest = [1; 32];
+        let shared: ImageDigest = Sha256::digest(digest).into();
+        let absent: ImageDigest = Sha256::digest([]).into();
+        assert_eq!(revision([Some(digest), None, None]), shared);
+        assert_eq!(revision([None; 3]), absent);
+    }
 }

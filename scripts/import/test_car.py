@@ -13,8 +13,8 @@ HELD = json.loads((DATA / "car-holds.json").read_text(encoding="utf-8"))
 
 class CarPack(unittest.TestCase):
     def test_inventory(self):
-        self.assertEqual(len(QUESTIONS), 1067)
-        self.assertEqual(len(HELD), 23)
+        self.assertEqual(len(QUESTIONS), 1062)
+        self.assertEqual(len(HELD), 28)
         ids = [item["id"] for item in QUESTIONS + HELD]
         self.assertCountEqual(ids, [f"C{i:04d}" for i in range(1, 1091)])
         for item in QUESTIONS:
@@ -27,10 +27,10 @@ class CarPack(unittest.TestCase):
                 self.assertEqual(len(set(text["choices"])), 3)
                 self.assertTrue(all(c.strip() for c in text["choices"]))
         # Extracted separately with PDFKit from each pinned answer column,
-        # omitting the same 23 held IDs. One byte per 1-based answer index.
+        # omitting the same 28 held IDs. One byte per 1-based answer index.
         keys = bytes(item["key"] for item in QUESTIONS)
         self.assertEqual(hashlib.sha256(keys).hexdigest(),
-                         "b22046c4307a71f2d4fa40b8df44c8a5c838fda716bdda70a47ad82edd72a9b6")
+                         "be95256de5d6b8145a235353e13811c90ff51575d6866a24856c5beb5633bd51")
 
     def test_continuations_and_shared_suffixes(self):
         self.assertEqual(BY_NO[10]["zh"]["page"], 1)
