@@ -6,7 +6,7 @@ node_modules/
 __pycache__/
 *.pyc
 
-/.wrangler/
+.wrangler/
 /.dev.vars*
 /.env*
 *.mp4

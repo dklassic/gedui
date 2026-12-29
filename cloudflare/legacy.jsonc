@@ -1,0 +1,14 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "getui",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "main": "legacy.mjs",
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "../target/cloudflare-site",
+    "run_worker_first": ["/", "/index.html", "/media/*"]
+  },
+  "r2_buckets": [{ "binding": "CLIPS", "bucket_name": "gedui-clips" }]
+}

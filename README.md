@@ -4,6 +4,8 @@
 
 **GEDUI - Taiwan Driver License Mocking Test** · Named by [@rschiang](https://github.com/rschiang).
 
+[Open GEDUI](https://gedui.chosenconcept.workers.dev/) · [Add to your home screen](https://gedui.chosenconcept.workers.dev/#install)
+
 An independent offline web preview for the Taiwanese car and motorcycle written tests. Choose 汽車 or 機車 in the header. Study in Traditional Chinese or English. The browser keeps your answers, notes and bookmarks on this device.
 
 [Implementation plan](docs/implementation-plan.md) · [Capability survey](docs/survey.md) · [Store reviews](docs/store-reviews.md) · [Community discussions](docs/community-discussions.md)

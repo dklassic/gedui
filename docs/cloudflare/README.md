@@ -1,6 +1,8 @@
 # Publish 雞駕久 (GEDUI)
 
-GEDUI uses one Cloudflare Worker named `gedui`. Workers Static Assets serves the Rust/Wasm app, question banks, illustrations and video index. The [media handler](../../cloudflare/media.mjs) exposes read-only `/media/<sha256>.mp4` links from the private `gedui-clips` R2 bucket. This preserves the same URLs for installation, offline playback and timed exams.
+Production runs at [gedui.chosenconcept.workers.dev](https://gedui.chosenconcept.workers.dev/). The [default configuration](../../wrangler.jsonc) deploys the `gedui` Worker in the account with the `chosenconcept` subdomain. The GitHub repository variable `GEDUI_ORIGIN` is `https://gedui.chosenconcept.workers.dev`. To update this installation, push to `main` and follow [the release workflow](https://github.com/dklassic/gedui/actions/workflows/ci.yml). Steps 1–3 below are for a new installation.
+
+Workers Static Assets serves the Rust/Wasm app, question banks, illustrations and video index. The [media handler](../../cloudflare/media.mjs) exposes read-only `/media/<sha256>.mp4` links from the private `gedui-clips` R2 bucket. This preserves the same URLs for installation, offline playback and timed exams.
 
 | Component | Deployment |
 | --- | --- |
@@ -36,7 +38,7 @@ After checking the destination, publish the site and video library.
 npm run deploy:first
 ```
 
-This runs the complete build, Wrangler dry run, Rust, Chromium, WebKit and Cloudflare tests. It verifies all local files, uploads each digest once to remote R2, deploys the Worker, then compares the live homepage, service worker, media index and Wasm to the staged files. It downloads all clips again to check the public bytes. Budget roughly 590 MiB each way. Save Wrangler's version ID and the printed **`GEDUI_ORIGIN`** value, such as `https://gedui.<account-subdomain>.workers.dev`.
+This runs the complete build, Wrangler dry run, Rust, Chromium, WebKit and Cloudflare tests. It verifies all local files, uploads each digest once to remote R2, deploys the Worker, then compares the live homepage, service worker, media index and Wasm to the staged files. It downloads all clips again to check the public bytes. Budget roughly 590 MiB each way. Save Wrangler's version ID and the printed **`GEDUI_ORIGIN`** value.
 
 If an upload fails, retry after fixing the error. It is safe to replace the same digest with verified identical bytes. A failed post-deploy verification can mean the site is already live. Check the reported URL and version before redeploying.
 
@@ -69,5 +71,15 @@ The service worker requests the canonical root URL during install because Cloudf
 ## Updates and rollback
 
 - **App-only changes** go through GitHub Actions. A normal release reuses the existing bucket.
-- **New or corrected videos** need new digest keys. Review the source changes, rebuild with `npm run verify:cloudflare`, then run `npm run r2:upload` before pushing. This uploads the current verified set. Retain older keys for existing clients and rollback. Verify the library with `npm run r2:verify -- https://gedui.<account-subdomain>.workers.dev` using the real URL.
+- **New or corrected videos** need new digest keys. Review the source changes, rebuild with `npm run verify:cloudflare`, then run `npm run r2:upload` before pushing. This uploads the current verified set. Retain older keys for existing clients and rollback. Verify production with `npm run r2:verify -- https://gedui.chosenconcept.workers.dev`.
 - **Rollback** by pausing automatic releases (unset `GEDUI_ORIGIN`), running `npx wrangler deployments list` and choosing the last known-good version. Run `npx wrangler rollback VERSION_ID` or use the [Cloudflare deployment dashboard](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/). R2 objects and browser storage have separate lifecycles. Correct the source on `main` before restoring the variable. Reconnect devices and close all app windows so the updated service worker can activate. Preserve learner storage.
+
+## Moving from the old address
+
+New visits to `getui.chosenconcept.workers.dev` redirect to GEDUI. An installed copy may still open the old app offline. Progress and downloaded videos stay with the original address.
+
+1. Finish any active exam. In the original app or [old settings](https://getui.chosenconcept.workers.dev/?legacy=1#settings), choose **Export backup**.
+2. [Install GEDUI](https://gedui.chosenconcept.workers.dev/#install) if you use a home screen shortcut. Open the new app, choose **Import backup** in [Settings & backup](https://gedui.chosenconcept.workers.dev/#settings), then check your progress.
+3. Download your video packs again before going offline. Keep the old app until you confirm the transfer.
+
+The [legacy Worker](../../cloudflare/legacy.jsonc) serves the original app for recovery. GitHub Actions only updates `gedui`. To restore the redirect manually, stage the recovery build in `target/cloudflare-site/` and run `npx wrangler deploy --config cloudflare/legacy.jsonc` in the same account.
