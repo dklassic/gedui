@@ -13,8 +13,8 @@ env:
 
 jobs:
   verify:
-    # WebKit plays cached MP4 blobs through GStreamer on this runner.
-    runs-on: ubuntu-26.04
+    # Exercise the official MP4s with WebKit's macOS media stack.
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -58,11 +58,6 @@ jobs:
           npm run check:deploy
       - run: npm test
       - run: npm run test:webkit
-        env:
-          # Use software video rendering on the headless runner, including
-          # the detached video elements used to check clips before the exam.
-          WEBKIT_GST_DISABLE_GL_SINK: "1"
-          WEBKIT_GST_ALLOW_PLAYBACK_OF_INVISIBLE_VIDEOS: "1"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: vars.GEDUI_ORIGIN != '' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

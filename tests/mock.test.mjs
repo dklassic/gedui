@@ -22,8 +22,7 @@ const mime = {
   ".svg": "image/svg+xml",
   ".webmanifest": "application/manifest+json",
 };
-let browser,
-  server,
+let server,
   origin,
   disconnected = false;
 before(async () => {
@@ -45,18 +44,19 @@ before(async () => {
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   origin = "http://127.0.0.1:" + server.address().port + "/";
-  browser = await (process.env.BROWSER === "webkit" ? webkit : chromium).launch();
 });
-after(async () => {
-  await browser?.close();
+after(() => {
   server?.close();
 });
 
 async function setup(t, licence) {
-  const context = await browser.newContext({
+  // Use a fresh disk-backed profile for each offline pack. Incognito quotas
+  // can be smaller than the motorcycle library on low-memory CI machines.
+  const engine = process.env.BROWSER === "webkit" ? webkit : chromium;
+  const context = await engine.launchPersistentContext("", {
     viewport: { width: licence === "car" ? 1366 : 390, height: 850 },
   });
-  const p = await context.newPage();
+  const p = context.pages()[0] ?? (await context.newPage());
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
   t.after(async () => {
